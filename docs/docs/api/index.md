@@ -19,7 +19,7 @@ PowerBeacon exposes a REST API under the `/api` prefix. The API is organized by 
 | Authentication | `/api/auth` | Local login, current user, OIDC entry/callback |
 | Devices | `/api/devices` | CRUD and wake operations |
 | Clusters | `/api/clusters` | Cluster CRUD, detail, and cluster-level wake operations |
-| Agents | `/api/agents` | Registration, heartbeat, inventory |
+| Agents | `/api/agents` | Enrollment tokens, enrollment, agent WebSocket, inventory |
 | Users | `/api/users` | User and role management |
 | Config | `/api/config` | OIDC and runtime configuration |
 | Setup | `/api/setup` | First-run platform setup |
@@ -37,7 +37,7 @@ flowchart LR
 ```
 
 !!! note "Agent endpoints"
-    Agent registration and heartbeat are authenticated with per-agent bearer tokens, not user JWTs.
+    `POST /api/agents/enroll` is authenticated by a one-time enrollment token, and the agent WebSocket `/api/agents/ws` by a per-agent bearer token, not user JWTs. Creating enrollment tokens requires an admin JWT.
 
 ## Request and Response Conventions
 
@@ -68,9 +68,9 @@ flowchart LR
 
 === "Agent lifecycle"
 
-    1. `POST /api/agents/register`
-    2. Agent stores token in memory
-    3. Agent sends periodic `POST /api/agents/heartbeat`
+    1. An admin calls `POST /api/agents/enrollment-tokens` (one-time token, optional `agent_id` to re-enroll)
+    2. The agent calls `POST /api/agents/enroll` once and saves the returned credentials
+    3. The agent keeps `GET /api/agents/ws` (WebSocket) open; the backend sends commands on it
 
 ## Next Steps
 
@@ -80,4 +80,4 @@ flowchart LR
 
 ## Wake orchestration note
 
-Device wake requests are cluster-aware and multi-agent aware. The backend resolves every agent associated with a device and attempts dispatch through all online agents instead of routing through a single assigned relay.
+Device wake requests are cluster-aware and multi-agent aware. The backend resolves every agent associated with a device and attempts dispatch through all connected agents, concurrently, instead of routing through a single assigned relay.

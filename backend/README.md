@@ -7,7 +7,7 @@ FastAPI backend for PowerBeacon.
 - Authentication and authorization
 - Device, cluster, and agent inventory APIs
 - Wake-on-LAN orchestration through registered agents
-- Agent registration and heartbeat lifecycle
+- Agent enrollment (one-time tokens) and the agent WebSocket hub
 
 ## Data model highlights
 

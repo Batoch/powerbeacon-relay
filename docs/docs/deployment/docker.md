@@ -110,11 +110,15 @@ services:
     image: kotsiossp97/powerbeacon-agent:latest
     container_name: powerbeacon-agent
     environment:
-      BACKEND_URL: http://localhost:8000
-      AGENT_ADVERTISE_IP: ${AGENT_ADVERTISE_IP:-}
+      BACKEND_URL: https://powerbeacon.example.com
+      AGENT_ENROLLMENT_TOKEN: ${AGENT_ENROLLMENT_TOKEN:-}
+    volumes:
+      - agent_state:/var/lib/powerbeacon-agent
     network_mode: host
-    depends_on:
-      - powerbeacon
+    restart: unless-stopped
+
+volumes:
+  agent_state:
 ```
 
-If the host has multiple interfaces (for example Ethernet and VPN), set `AGENT_ADVERTISE_IP` so the backend stores the correct reachable LAN IP for dispatch.
+The agent only opens an outbound connection to `BACKEND_URL`, so it can run on any network that can reach the backend, without opening a port. `AGENT_ENROLLMENT_TOKEN` is needed for the first start only (create it in **Agents › Install Agent**); the credentials are then kept in the `agent_state` volume.

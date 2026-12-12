@@ -40,7 +40,7 @@ graph LR
 
     - Check service health endpoints
     - Review failed wake attempts
-    - Confirm active agents and heartbeat freshness
+    - Confirm agents are online (connected) and running the expected version
     - Review cluster coverage for devices that require more than one relay path
 
 === "Weekly"

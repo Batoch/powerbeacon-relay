@@ -37,25 +37,28 @@ services:
   # packets to wake devices. Docker's bridge network cannot broadcast to the
   # physical LAN, so the container must share the host's network namespace.
   #
-  # CONSEQUENCE of network_mode: host:
-  #   - The agent is reachable at the host's own IP on port 18080
-  #   - This works on Linux only. Not supported on Docker Desktop (Windows/macOS).
+  # This works on Linux only. Not supported on Docker Desktop (Windows/macOS).
   #
-  # Set AGENT_ADVERTISE_IP if the host has multiple interfaces (e.g., eth0 + a
-  # VPN adapter) so the backend registers the correct LAN IP for dispatch.
+  # The agent only connects OUT to the backend (no port is opened). Usually it
+  # runs on another machine/network than the backend: point BACKEND_URL at the
+  # backend's public URL. Create an enrollment token in the web UI
+  # (Agents > Install Agent) for the first start; afterwards the credentials
+  # live in the agent_state volume and the token can be removed.
   # ────────────────────────────────────────────────────────────────────────────
   # powerbeacon-agent:
-  #   image: kotsiossp97/powerbeacon-agent:latest
+  #   image: <agent-image>
   #   container_name: powerbeacon-agent
   #   environment:
   #     BACKEND_URL: http://localhost:8000
-  #     AGENT_ADVERTISE_IP: ${AGENT_ADVERTISE_IP:-} # Optional: set if host has multiple interfaces to ensure correct IP is registered in backend
+  #     AGENT_ENROLLMENT_TOKEN: ${AGENT_ENROLLMENT_TOKEN:-}
+  #   volumes:
+  #     - agent_state:/var/lib/powerbeacon-agent
   #   network_mode: host # Required
-  #   depends_on:
-  #     - powerbeacon
+  #   restart: unless-stopped
 
 volumes:
   powerbeacon_data:
+  # agent_state:
 
 networks:
   powerbeacon_network:

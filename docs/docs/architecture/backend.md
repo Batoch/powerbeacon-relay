@@ -38,7 +38,7 @@ backend/
     ├── models/
     │   ├── users.py           # User, UserPublic, UserCreate, UserRole enum
     │   ├── devices.py         # Device, device DTOs, and device-agent summaries
-    │   ├── agents.py          # Agent, AgentRegistration, AgentHeartbeat, AgentStatus
+    │   ├── agents.py          # Agent, AgentEnrollmentToken, enrollment DTOs, AgentPluginInfo
     │   ├── clusters.py        # Cluster models and cluster detail DTOs
     │   ├── links.py           # DeviceAgentLink many-to-many association table
     │   ├── config.py          # Config DB models (OIDC settings)
@@ -47,7 +47,7 @@ backend/
     │   ├── login.py           # POST /api/auth/login, GET /api/auth/me, OIDC callbacks
     │   ├── users.py           # CRUD /api/users
     │   ├── devices.py         # CRUD /api/devices, POST /api/devices/{id}/wake
-    │   ├── agents.py          # Register, heartbeat, list, delete /api/agents
+    │   ├── agents.py          # Enrollment tokens, enroll, agent WebSocket, list, delete
     │   ├── clusters.py        # CRUD /api/clusters, detail, and cluster wake operations
     │   ├── config.py          # OIDC configuration /api/config
     │   └── setup.py           # First-run setup /api/setup
@@ -56,7 +56,8 @@ backend/
     │   ├── agent_crud.py      # Agent DB operations
     │   └── config_crud.py     # Config DB operations
     └── services/
-        ├── agent_service.py   # Low-level agent HTTP communication
+        ├── agent_hub.py       # Live agent WebSockets, request/response correlation
+        ├── agent_service.py   # Commands sent to agents (power.execute, probe, discover)
         ├── inventory_service.py # DTO serialization helpers for devices, agents, clusters
         ├── wake_service.py    # Multi-agent wake orchestration for devices and clusters
         └── oidc.py            # Authlib OAuth client factory
@@ -158,18 +159,27 @@ Clusters group devices and agents for organization and wake orchestration. Devic
 agents table
 ├── id         UUID PK
 ├── hostname   str
-├── ip         str  indexed (IPv4/IPv6)
-├── port       int  default 18080
+├── ip         str  indexed (address of the last connection, informational)
 ├── os         enum: linux | windows | darwin
 ├── version    str
 ├── cluster_id UUID FK → clusters.id (optional)
-├── token      str  indexed (bearer token)
-├── status     enum: online | offline
+├── token_hash str  unique (SHA-256 of the agent token)
+├── plugins    JSON (plugins announced in the agent's hello)
+├── status     enum: online | offline (online while its WebSocket is open)
 ├── last_seen  timestamptz
 └── created_at timestamptz
+
+agent_enrollment_tokens table
+├── id            UUID PK
+├── token_hash    str unique (SHA-256 of the one-time token)
+├── created_by_id UUID FK → users.id
+├── created_at    timestamptz
+├── expires_at    timestamptz
+├── used_at       timestamptz (null until consumed)
+└── agent_id      UUID FK → agents.id (preset: re-enroll that agent; else the agent it created)
 ```
 
-The `token` field is a randomly generated secret issued at agent registration. The backend uses it to authenticate outbound WOL dispatch requests to the agent. Agents use the same token in the `Authorization: Bearer` header when sending heartbeats.
+The agent token is issued once by `POST /api/agents/enroll` and only its hash is stored. The agent presents it as `Authorization: Bearer` when opening `/api/agents/ws`; the backend never connects to agents.
 
 ## Authentication
 
@@ -277,8 +287,9 @@ The `token` field is a randomly generated secret issued at agent registration. T
 | `PUT` | `/api/clusters/{id}` | Owner, admin, or superuser | Update cluster |
 | `DELETE` | `/api/clusters/{id}` | Owner, admin, or superuser | Delete cluster |
 | `POST` | `/api/clusters/{id}/wake` | User | Wake all devices in a cluster |
-| `POST` | `/api/agents/register` | No (agent call) | Register agent |
-| `POST` | `/api/agents/heartbeat` | Agent token | Agent heartbeat |
+| `POST` | `/api/agents/enrollment-tokens` | Admin+ | Create a one-time enrollment token (optional `agent_id` to re-enroll) |
+| `POST` | `/api/agents/enroll` | Enrollment token | Exchange the token for agent credentials |
+| `GET` (WebSocket) | `/api/agents/ws` | Agent token | Agent connection: hello, requests/responses, heartbeats |
 | `GET` | `/api/agents/` | User (non-viewer) | List agents |
 | `DELETE` | `/api/agents/{id}` | Admin+ | Remove agent |
 | `GET` | `/api/users/` | Admin+ | List users |

@@ -1,134 +1,100 @@
 # PowerBeacon Agent
 
-The PowerBeacon Agent is a lightweight, cross-platform service that executes Wake-on-LAN operations from the host network.
+The PowerBeacon Agent is a lightweight relay that runs inside each network whose devices PowerBeacon powers on. It **only opens outbound connections**: it enrolls once with a one-time token, then keeps a WebSocket open to the backend and executes the backend's commands with its plugins. No port has to be opened or forwarded on the agent's network.
+
+Full design and protocol: [`docs/docs/architecture/agent.md`](../docs/docs/architecture/agent.md).
 
 ## Features
 
-- **Wake-on-LAN Broadcasting**: Sends magic packets to wake devices on the local network
-- **Auto-Registration**: Automatically registers with the PowerBeacon backend
-- **Heartbeat System**: Maintains connection and health status with the backend
-- **Network Detection**: Automatically detects network interfaces and broadcast addresses
-- **Agent API**: Exposes an authenticated HTTP API for WOL operations
-- **Cross-Platform**: Supports Windows, Linux, and macOS
+- **Outbound-only transport**: persistent WebSocket to the backend, heartbeats, automatic reconnection with backoff
+- **One-time enrollment**: single-use, expiring tokens created in the web UI; credentials stored in a `0600` state file
+- **Plugins**: each power method is a plugin with declared actions and a JSON Schema of its config (`wol` today)
+- **Reachability probes and network discovery** on the agent's LAN
+- **Cross-platform**: Linux, macOS and Windows
 
-## Architecture
-
-The agent operates as a system service that:
-1. Detects network interfaces and broadcast addresses
-2. Registers with the PowerBeacon backend
-3. Maintains a heartbeat connection
-4. Exposes an HTTP API on a backend-reachable bind address (default `0.0.0.0:18080`)
-5. Sends WOL packets upon request
-
-## Building
-
-### Prerequisites
-
-- Go 1.21 or higher
-
-### Build for current platform
+## Running
 
 ```bash
-go build -o powerbeacon-agent ./cmd/agent
+# First start: enroll with a token from Agents > Install Agent in the web UI
+sudo ./powerbeacon-agent -backend https://powerbeacon.example.com -enroll-token <token>
+
+# Later starts use the saved credentials
+sudo ./powerbeacon-agent -backend https://powerbeacon.example.com
 ```
 
-### Cross-compilation
+| Flag            | Environment variable     | Description |
+| --------------- | ------------------------ | ----------- |
+| `-backend`      | `BACKEND_URL`            | Backend base URL (required) |
+| `-enroll-token` | `AGENT_ENROLLMENT_TOKEN` | One-time token, only needed to enroll or re-enroll |
+| `-state-file`   | `AGENT_STATE_FILE`       | Credentials file (default `/var/lib/powerbeacon-agent/state.json` on Linux) |
+| `-enroll-only`  |                          | Enroll, save credentials and exit (used by the installers) |
+| `-version`      |                          | Print the version |
 
-Linux:
-```bash
-GOOS=linux GOARCH=amd64 go build -o build/powerbeacon-agent-linux-amd64 ./cmd/agent
-```
-
-Windows:
-```bash
-GOOS=windows GOARCH=amd64 go build -o build/powerbeacon-agent-windows-amd64.exe ./cmd/agent
-```
-
-macOS:
-```bash
-GOOS=darwin GOARCH=amd64 go build -o build/powerbeacon-agent-darwin-amd64 ./cmd/agent
-GOOS=darwin GOARCH=arm64 go build -o build/powerbeacon-agent-darwin-arm64 ./cmd/agent
-```
-
-### Build script targets
-
-```bash
-./build.sh linux
-./build.sh linux-arm64
-./build.sh windows
-./build.sh darwin
-./build.sh docker-cross
-```
-
-The `docker-cross` target is intended for Docker Buildx flows. It reads `TARGETOS` and `TARGETARCH` from the environment and compiles a static binary to `build/powerbeacon-agent`.
-
-### Docker image (multi-arch)
-
-Build and push a multi-platform image:
-
-```bash
-docker buildx build \
-  --platform linux/amd64,linux/arm64 \
-  -t kotsiossp97/powerbeacon-agent:latest \
-  --push \
-  .
-```
-
-The Dockerfile passes Buildx target platform values into the build script (`TARGETOS`/`TARGETARCH`), and the script builds the matching architecture binary for each platform.
+Exit status `2` means the backend rejected the agent's credentials (agent deleted or re-enrolled): create a new token and start the agent with `-enroll-token`.
 
 ## Installation
 
-The agent should be installed as a system service. Installation scripts are provided by the PowerBeacon backend.
-
-### Linux (systemd)
+Use the commands shown in the web UI (**Agents › Install Agent**), which include a fresh enrollment token:
 
 ```bash
-curl -fsSL http://your-server/install-agent.sh | bash
+# Linux (systemd)
+curl -fsSL https://<backend>/install-agent.sh | sudo bash -s -- --backend https://<backend> --enroll-token <token>
 ```
-
-### Windows
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm http://your-server/install-agent.ps1 | iex"
+# Windows (PowerShell as Administrator)
+powershell -ExecutionPolicy Bypass -Command "& { $(irm https://<backend>/install-agent.ps1) } -BackendURL 'https://<backend>' -EnrollToken '<token>'"
 ```
 
-## Configuration
+### Docker (Linux host)
 
-The agent is configured via environment variables:
-
-- `BACKEND_URL`: URL of the PowerBeacon backend (default: `http://localhost:8000`)
-- `AGENT_PORT`: Port for the agent API server (default: `18080`)
-- `AGENT_BIND`: Bind address for the agent API server (default: `0.0.0.0`)
-- `AGENT_ADVERTISE_IP`: Explicit IP address to register with the backend when auto-detection picks the wrong interface
-
-## API
-
-### Wake Device
-
-```
-POST /wol
-Content-Type: application/json
-
-{
-  "mac": "AA:BB:CC:DD:EE:FF",
-  "broadcast": "192.168.1.255",
-  "port": 9
-}
+```bash
+docker run -d --name powerbeacon-agent --restart unless-stopped \
+  --network host \
+  -e BACKEND_URL=https://<backend> \
+  -e AGENT_ENROLLMENT_TOKEN=<token> \
+  -v powerbeacon-agent:/var/lib/powerbeacon-agent \
+  <agent-image>
 ```
 
-### Health Check
+Host networking is required for broadcasts to reach the LAN; Docker Desktop (Windows/macOS) cannot broadcast onto the physical network.
 
+## Building
+
+Requires Go 1.26.
+
+```bash
+make local            # build/powerbeacon-agent for this machine
+make build            # linux amd64/arm64, windows amd64, darwin amd64/arm64
+./build.sh all        # same, without make
 ```
-GET /health
+
+Multi-arch image:
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t <agent-image> --push .
 ```
+
+## Testing
+
+```bash
+go test ./...
+go test -race ./...
+```
+
+`internal/client` tests run the agent against an in-process fake backend (enrollment, handshake rejection, request/response, reconnection).
+
+## Adding a plugin
+
+1. Create `internal/plugins/<name>` implementing `plugin.Plugin` (`Info()` with its actions and config JSON Schema, `Execute(ctx, action, config)`).
+2. Register it in `cmd/agent/main.go` with `mustRegister(plugins, <name>.New())`.
+3. Validate the config yourself (wrap errors with `plugin.ErrInvalidConfig`), honour `ctx`, and never put secrets in returned errors.
+
+See `internal/plugins/wolplugin` for a complete example.
 
 ## Security
 
-- The agent requires bearer token authentication for WOL requests
-- The default bind address allows backend-to-agent communication; use host firewall rules to restrict exposure to trusted networks
-
-## Performance
-
-- Startup time: < 100ms
-- Memory usage: < 20MB
-- Packet throughput: > 1000 WOL packets/sec
+- The agent accepts no inbound connections.
+- Enrollment tokens are single use and expire; the backend stores only hashes of enrollment and agent tokens.
+- Use an `https://` backend URL in production so the agent token travels over TLS.
+- The agent only runs the methods listed in the protocol (`power.execute` through registered plugins, `reachability.probe`, `network.discover`); there is no generic command execution.
