@@ -99,7 +99,7 @@ async def create_enrollment_token(
     return AgentEnrollmentTokenCreated(
         id=enrollment_token.id,
         token=token,
-        expires_at=enrollment_token.expires_at,
+        expires_at=agent_crud.as_utc(enrollment_token.expires_at),
         agent_id=enrollment_token.agent_id,
     )
 

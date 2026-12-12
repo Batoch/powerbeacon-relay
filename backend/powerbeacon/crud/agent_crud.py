@@ -14,7 +14,7 @@ from powerbeacon.models.agents import (
 )
 
 
-def _as_utc(value: datetime) -> datetime:
+def as_utc(value: datetime) -> datetime:
     # SQLite drops tzinfo; treat naive values as UTC.
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
@@ -61,7 +61,7 @@ def enroll_agent(
     if (
         enrollment_token is None
         or enrollment_token.used_at is not None
-        or _as_utc(enrollment_token.expires_at) <= now
+        or as_utc(enrollment_token.expires_at) <= now
     ):
         return None
 

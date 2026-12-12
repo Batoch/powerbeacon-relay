@@ -125,6 +125,16 @@ def test_only_admins_create_enrollment_tokens(client, viewer_headers):
     assert response.status_code == 403
 
 
+def test_enrollment_token_expiry_is_timezone_aware(client, admin_headers):
+    response = client.post(
+        "/api/agents/enrollment-tokens", json={"expires_in_minutes": 30}, headers=admin_headers
+    )
+    expires_at = datetime.fromisoformat(response.json()["expires_at"])
+    assert expires_at.tzinfo is not None
+    remaining = expires_at - datetime.now(UTC)
+    assert timedelta(minutes=29) < remaining <= timedelta(minutes=30)
+
+
 def test_enrollment_token_is_single_use(client, admin_headers):
     token = create_enrollment_token(client, admin_headers)
     credentials = enroll(client, token, "relay-single-use")
