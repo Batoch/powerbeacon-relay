@@ -3,10 +3,13 @@
 from powerbeacon.models.agents import (
     Agent,
     AgentBase,
-    AgentHeartbeat,
+    AgentEnrollmentRequest,
+    AgentEnrollmentResponse,
+    AgentEnrollmentToken,
+    AgentEnrollmentTokenCreate,
+    AgentEnrollmentTokenCreated,
+    AgentPluginInfo,
     AgentPublic,
-    AgentRegistration,
-    AgentRegistrationResponse,
     AgentsPublic,
 )
 from powerbeacon.models.clusters import (

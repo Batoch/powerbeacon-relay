@@ -2,6 +2,7 @@
 Main FastAPI application.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, HTTPException
@@ -15,6 +16,7 @@ from powerbeacon.models.generic import ErrorResponse
 
 # Import routers
 from powerbeacon.routes import agents, clusters, config, devices, login, setup, users
+from powerbeacon.services.agent_hub import agent_hub
 from powerbeacon.services.device_reachability_service import device_reachability_service
 
 
@@ -25,6 +27,8 @@ async def lifespan(app: FastAPI):
 
     await init_db()
     print("Database initialized.")
+    agent_hub.bind_loop(asyncio.get_running_loop())
+    await asyncio.to_thread(_mark_all_agents_offline)
     device_reachability_service.fetch_config()
     if not device_reachability_service.enabled:
         device_reachability_service.clear_online_status()
@@ -33,6 +37,18 @@ async def lifespan(app: FastAPI):
     yield  # This is where the application runs
 
     await device_reachability_service.stop()
+    await agent_hub.close_all()
+
+
+def _mark_all_agents_offline() -> None:
+    """No agent is connected right after startup: they reconnect on their own."""
+    from sqlmodel import Session
+
+    from powerbeacon.core.db import engine
+    from powerbeacon.crud import agent_crud
+
+    with Session(engine) as session:
+        agent_crud.mark_all_agents_offline(session=session)
 
 
 app = FastAPI(

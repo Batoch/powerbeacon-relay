@@ -1,38 +1,100 @@
 """CRUD operations for Agent model."""
 
-import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session, select
 
-from powerbeacon.models.agents import Agent, AgentRegistration, AgentStatus
+from powerbeacon.core.security import generate_secret_token, hash_token
+from powerbeacon.models.agents import (
+    Agent,
+    AgentEnrollmentRequest,
+    AgentEnrollmentToken,
+    AgentStatus,
+)
 
 
-def create_agent(*, session: Session, agent_create: AgentRegistration) -> tuple[Agent, str]:
+def _as_utc(value: datetime) -> datetime:
+    # SQLite drops tzinfo; treat naive values as UTC.
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def create_enrollment_token(
+    *,
+    session: Session,
+    created_by_id: uuid.UUID | None,
+    expires_in_minutes: int,
+    agent_id: uuid.UUID | None = None,
+) -> tuple[AgentEnrollmentToken, str]:
+    """Create a one-time enrollment token. Returns the row and the clear token.
+
+    With agent_id, the token re-enrolls that existing agent instead of creating one.
     """
-    Create a new agent and generate an authentication token.
-
-    Returns:
-        tuple: (Agent, token) - The created agent and its authentication token
-    """
-    # Generate a secure token for the agent
-    token = secrets.token_urlsafe(32)
-
-    db_obj = Agent(
-        hostname=agent_create.hostname,
-        ip=agent_create.ip,
-        port=agent_create.port,
-        os=agent_create.os,
-        version=agent_create.version,
-        token=token,
-        status=AgentStatus.ONLINE,
-        last_seen=datetime.now(UTC),
+    token = generate_secret_token()
+    db_obj = AgentEnrollmentToken(
+        token_hash=hash_token(token),
+        created_by_id=created_by_id,
+        expires_at=datetime.now(UTC) + timedelta(minutes=expires_in_minutes),
+        agent_id=agent_id,
     )
     session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
     return db_obj, token
+
+
+def enroll_agent(
+    *, session: Session, enrollment: AgentEnrollmentRequest, remote_ip: str
+) -> tuple[Agent, str] | None:
+    """Consume an enrollment token and create (or re-enroll) an agent.
+
+    Returns (agent, clear agent token), or None if the enrollment token is unknown,
+    expired or already used. The token is consumed in the same transaction as the
+    agent creation, so it can only ever enroll one agent. A token created for an
+    existing agent replaces that agent's credentials, so the old ones stop working.
+    """
+    now = datetime.now(UTC)
+    statement = select(AgentEnrollmentToken).where(
+        AgentEnrollmentToken.token_hash == hash_token(enrollment.enrollment_token)
+    )
+    enrollment_token = session.exec(statement).first()
+    if (
+        enrollment_token is None
+        or enrollment_token.used_at is not None
+        or _as_utc(enrollment_token.expires_at) <= now
+    ):
+        return None
+
+    token = generate_secret_token()
+    agent = None
+    if enrollment_token.agent_id is not None:
+        agent = get_agent_by_id(session=session, agent_id=enrollment_token.agent_id)
+    if agent is None:
+        agent = Agent(
+            hostname=enrollment.hostname,
+            ip=remote_ip[:45],
+            os=enrollment.os,
+            version=enrollment.version,
+            token_hash=hash_token(token),
+            status=AgentStatus.OFFLINE,
+            last_seen=now,
+        )
+    else:
+        agent.hostname = enrollment.hostname
+        agent.ip = remote_ip[:45]
+        agent.os = enrollment.os
+        agent.version = enrollment.version
+        agent.token_hash = hash_token(token)
+        agent.status = AgentStatus.OFFLINE
+    session.add(agent)
+    session.flush()
+
+    enrollment_token.used_at = now
+    enrollment_token.agent_id = agent.id
+    session.add(enrollment_token)
+    session.commit()
+    session.refresh(agent)
+    return agent, token
 
 
 def get_agent_by_id(*, session: Session, agent_id: uuid.UUID) -> Agent | None:
@@ -42,8 +104,8 @@ def get_agent_by_id(*, session: Session, agent_id: uuid.UUID) -> Agent | None:
 
 
 def get_agent_by_token(*, session: Session, token: str) -> Agent | None:
-    """Get agent by authentication token."""
-    statement = select(Agent).where(Agent.token == token)
+    """Get agent by its clear authentication token."""
+    statement = select(Agent).where(Agent.token_hash == hash_token(token))
     return session.exec(statement).first()
 
 
@@ -51,16 +113,6 @@ def get_agents(*, session: Session, skip: int = 0, limit: int = 100) -> list[Age
     """Get all agents with pagination."""
     statement = select(Agent).offset(skip).limit(limit)
     return list(session.exec(statement).all())
-
-
-def update_agent_heartbeat(*, session: Session, agent: Agent) -> Agent:
-    """Update agent's last_seen timestamp and set status to online."""
-    agent.last_seen = datetime.now(UTC)
-    agent.status = AgentStatus.ONLINE
-    session.add(agent)
-    session.commit()
-    session.refresh(agent)
-    return agent
 
 
 def update_agent_status(*, session: Session, agent: Agent, status: AgentStatus) -> Agent:
@@ -72,52 +124,37 @@ def update_agent_status(*, session: Session, agent: Agent, status: AgentStatus) 
     return agent
 
 
+def mark_all_agents_offline(*, session: Session) -> None:
+    """Reset every agent to offline, e.g. at startup when no connection exists yet."""
+    statement = select(Agent).where(Agent.status == AgentStatus.ONLINE)
+    agents = list(session.exec(statement).all())
+    for agent in agents:
+        agent.status = AgentStatus.OFFLINE
+        session.add(agent)
+    if agents:
+        session.commit()
+
+
 def delete_agent(*, session: Session, agent_id: uuid.UUID) -> bool:
     """Delete an agent by ID."""
     agent = get_agent_by_id(session=session, agent_id=agent_id)
     if not agent:
         return False
     agent.devices = []
+    statement = select(AgentEnrollmentToken).where(AgentEnrollmentToken.agent_id == agent_id)
+    for enrollment_token in session.exec(statement).all():
+        if enrollment_token.used_at is None:
+            # A pending re-enrollment token for this agent must not outlive it.
+            session.delete(enrollment_token)
+        else:
+            enrollment_token.agent_id = None
+            session.add(enrollment_token)
     session.delete(agent)
     session.commit()
     return True
-
-
-def check_offline_agents(*, session: Session, timeout_minutes: int = 2) -> list[Agent]:
-    """
-    Check for agents that haven't sent a heartbeat in the specified timeout
-    and mark them as offline.
-
-    Args:
-        session: Database session
-        timeout_minutes: Minutes after which an agent is considered offline (default: 2)
-
-    Returns:
-        List of agents that were marked as offline
-    """
-    cutoff_time = datetime.now(UTC) - timedelta(minutes=timeout_minutes)
-    statement = select(Agent).where(
-        Agent.last_seen < cutoff_time, Agent.status == AgentStatus.ONLINE
-    )
-    offline_agents = list(session.exec(statement).all())
-
-    for agent in offline_agents:
-        agent.status = AgentStatus.OFFLINE
-        session.add(agent)
-
-    if offline_agents:
-        session.commit()
-
-    return offline_agents
 
 
 def get_online_agents(*, session: Session) -> list[Agent]:
     """Get all online agents."""
     statement = select(Agent).where(Agent.status == AgentStatus.ONLINE)
     return list(session.exec(statement).all())
-
-
-def get_agent_by_hostname(*, session: Session, hostname: str) -> Agent | None:
-    """Get agent by hostname."""
-    statement = select(Agent).where(Agent.hostname == hostname)
-    return session.exec(statement).first()

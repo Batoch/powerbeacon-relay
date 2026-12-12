@@ -277,7 +277,7 @@ async def discover_cluster_network(
 
     discovered: dict[tuple[str, str], dict] = {}
     for agent in online_agents:
-        result = agent_service.discover_network(agent)
+        result = await agent_service.discover_network(agent)
         for item in result.get("devices", []):
             ip = str(item.get("ip", "")).strip()
             mac = str(item.get("mac", "")).strip()
@@ -330,7 +330,7 @@ async def wake_cluster(
             detail="Cluster has no devices to wake.",
         )
 
-    result = wake_service.dispatch_cluster_wake(cluster)
+    result = await wake_service.dispatch_cluster_wake(cluster)
     if result.successful_device_count == 0:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

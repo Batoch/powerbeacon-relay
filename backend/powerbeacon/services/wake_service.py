@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 
-from powerbeacon.models.agents import AgentStatus
+from powerbeacon.models.agents import Agent
 from powerbeacon.models.clusters import Cluster
 from powerbeacon.models.devices import Device
+from powerbeacon.services.agent_hub import AgentUnavailableError, agent_hub
 from powerbeacon.services.agent_service import agent_service
 
 
@@ -45,32 +47,38 @@ class WakeService:
         parts[3] = "255"
         return ".".join(parts)
 
-    def dispatch_device_wake(self, device: Device) -> WakeDispatchResult:
+    async def dispatch_device_wake(self, device: Device) -> WakeDispatchResult:
+        """Fan the wake request out to every connected agent of the device, concurrently."""
         result = WakeDispatchResult()
         broadcast_address = self.get_broadcast_address(device)
+        mac_address = device.mac_address
 
-        for agent in device.agents:
-            if agent.status != AgentStatus.ONLINE:
+        async def wake_through(agent: Agent) -> None:
+            if not agent_hub.is_connected(agent.id):
                 result.offline_agents.append(agent.hostname)
-                continue
-
-            wake_success = agent_service.dispatch_wol(
-                agent=agent,
-                mac_address=device.mac_address,
-                broadcast_address=broadcast_address,
-            )
-            if wake_success:
+                return
+            try:
+                woke = await agent_service.dispatch_wol(
+                    agent=agent,
+                    mac_address=mac_address,
+                    broadcast_address=broadcast_address,
+                )
+            except AgentUnavailableError:
+                result.offline_agents.append(agent.hostname)
+                return
+            if woke:
                 result.successful_agents.append(agent.hostname)
             else:
                 result.failed_agents.append(agent.hostname)
 
+        await asyncio.gather(*(wake_through(agent) for agent in device.agents))
         return result
 
-    def dispatch_cluster_wake(self, cluster: Cluster) -> ClusterWakeResult:
+    async def dispatch_cluster_wake(self, cluster: Cluster) -> ClusterWakeResult:
+        devices = list(cluster.devices)
+        results = await asyncio.gather(*(self.dispatch_device_wake(device) for device in devices))
         return ClusterWakeResult(
-            device_results={
-                str(device.id): self.dispatch_device_wake(device) for device in cluster.devices
-            }
+            device_results={str(device.id): res for device, res in zip(devices, results)}
         )
 
 
