@@ -1,17 +1,22 @@
 #!/bin/bash
 
 # PowerBeacon Agent Installation Script for Linux
-# This script downloads and installs the PowerBeacon agent as a systemd service
+# Downloads the agent, enrolls it with a one-time token and installs it as a
+# systemd service. The agent only opens outbound connections to the backend:
+# no port has to be opened on this machine or its network.
 
 set -e
 
 # Configuration
 BACKEND_URL="${BACKEND_URL:-http://localhost:8000}"
-AGENT_ADVERTISE_IP="${AGENT_ADVERTISE_IP:-}"
-AGENT_PORT="${AGENT_PORT:-18080}"
+ENROLL_TOKEN="${AGENT_ENROLLMENT_TOKEN:-}"
 INSTALL_DIR="/usr/local/bin"
+STATE_DIR="/var/lib/powerbeacon-agent"
+STATE_FILE="$STATE_DIR/state.json"
 SERVICE_FILE="/etc/systemd/system/powerbeacon-agent.service"
 BINARY_NAME="powerbeacon-agent"
+# Exit status used by the agent when it needs a new enrollment token.
+EXIT_NOT_ENROLLED=2
 
 # Colors for output
 RED='\033[0;31m'
@@ -25,25 +30,31 @@ Usage: ./install-agent.sh [options]
 
 Options:
   --backend <url>         Backend URL (default from BACKEND_URL or http://localhost:8000)
-  --advertise-ip <ip>     Agent advertise IP (default from AGENT_ADVERTISE_IP)
-  --port <port>           Agent port (default from AGENT_PORT or 18080)
+  --enroll-token <token>  One-time enrollment token created in the web UI
+                          (default from AGENT_ENROLLMENT_TOKEN). Optional when
+                          upgrading an agent that is already enrolled.
   -h, --help              Show this help message
 
 Examples:
-  sudo ./install-agent.sh --backend http://localhost:3000
-  sudo BACKEND_URL=http://localhost:3000 ./install-agent.sh --port 18081
+  sudo ./install-agent.sh --backend https://powerbeacon.example.com --enroll-token <token>
+  curl -fsSL https://powerbeacon.example.com/install-agent.sh | sudo bash -s -- \
+      --backend https://powerbeacon.example.com --enroll-token <token>
 EOF
+}
+
+require_value() {
+    if [ -z "$2" ] || [[ "$2" == --* ]]; then
+        echo -e "${RED}Error: $1 requires a value${NC}"
+        print_usage
+        exit 1
+    fi
 }
 
 # Parse CLI arguments (flags override env var defaults)
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --backend)
-            if [ -z "$2" ] || [[ "$2" == --* ]]; then
-                echo -e "${RED}Error: --backend requires a value${NC}"
-                print_usage
-                exit 1
-            fi
+            require_value "$1" "$2"
             BACKEND_URL="$2"
             shift 2
             ;;
@@ -51,30 +62,21 @@ while [ "$#" -gt 0 ]; do
             BACKEND_URL="${1#*=}"
             shift
             ;;
-        --advertise-ip)
-            if [ -z "$2" ] || [[ "$2" == --* ]]; then
-                echo -e "${RED}Error: --advertise-ip requires a value${NC}"
-                print_usage
-                exit 1
-            fi
-            AGENT_ADVERTISE_IP="$2"
+        --enroll-token)
+            require_value "$1" "$2"
+            ENROLL_TOKEN="$2"
             shift 2
             ;;
-        --advertise-ip=*)
-            AGENT_ADVERTISE_IP="${1#*=}"
+        --enroll-token=*)
+            ENROLL_TOKEN="${1#*=}"
             shift
             ;;
-        --port)
-            if [ -z "$2" ] || [[ "$2" == --* ]]; then
-                echo -e "${RED}Error: --port requires a value${NC}"
-                print_usage
-                exit 1
-            fi
-            AGENT_PORT="$2"
+        --advertise-ip|--port)
+            echo -e "${YELLOW}Warning: $1 is no longer used (the agent connects out to the backend); ignoring it${NC}"
             shift 2
             ;;
-        --port=*)
-            AGENT_PORT="${1#*=}"
+        --advertise-ip=*|--port=*)
+            echo -e "${YELLOW}Warning: ${1%%=*} is no longer used; ignoring it${NC}"
             shift
             ;;
         -h|--help)
@@ -90,20 +92,20 @@ while [ "$#" -gt 0 ]; do
 done
 
 # Check if running as root
-if [ "$EUID" -ne 0 ]; then 
+if [ "$EUID" -ne 0 ]; then
     echo -e "${RED}Error: This script must be run as root${NC}"
     echo "Please run with sudo: sudo $0"
     exit 1
 fi
 
+if [ -z "$ENROLL_TOKEN" ] && [ ! -f "$STATE_FILE" ]; then
+    echo -e "${RED}Error: an enrollment token is required for a new agent${NC}"
+    echo "Create one in the web UI (Agents > Install Agent) and pass it with --enroll-token."
+    exit 1
+fi
+
 echo -e "${GREEN}PowerBeacon Agent Installer${NC}"
 echo "Backend URL: $BACKEND_URL"
-if [ -n "$AGENT_ADVERTISE_IP" ]; then
-    echo "Advertise IP: $AGENT_ADVERTISE_IP"
-fi
-if [ -n "$AGENT_PORT" ]; then
-    echo "Agent Port: $AGENT_PORT"
-fi
 echo ""
 
 # Detect architecture
@@ -124,56 +126,59 @@ esac
 # Download binary
 echo -e "${YELLOW}Downloading agent binary...${NC}"
 DOWNLOAD_URL="$BACKEND_URL/agents/linux-$ARCH"
-curl -fsSL "$DOWNLOAD_URL" -o "/tmp/$BINARY_NAME" || {
+TMP_BINARY=$(mktemp)
+curl -fsSL "$DOWNLOAD_URL" -o "$TMP_BINARY" || {
     echo -e "${RED}Failed to download agent binary${NC}"
+    rm -f "$TMP_BINARY"
     exit 1
 }
+chmod 755 "$TMP_BINARY"
 
-# Make binary executable
-chmod +x "/tmp/$BINARY_NAME"
-
-# Move to install directory
 echo -e "${YELLOW}Installing binary to $INSTALL_DIR...${NC}"
-mv "/tmp/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
+mv "$TMP_BINARY" "$INSTALL_DIR/$BINARY_NAME"
+
+mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR"
+
+# Enroll now, so a bad token fails here rather than in the service logs. The
+# token is consumed and never written to the service definition.
+if [ -n "$ENROLL_TOKEN" ]; then
+    echo -e "${YELLOW}Enrolling agent...${NC}"
+    if ! "$INSTALL_DIR/$BINARY_NAME" -backend "$BACKEND_URL" -state-file "$STATE_FILE" \
+        -enroll-token "$ENROLL_TOKEN" -enroll-only; then
+        echo -e "${RED}✗ Enrollment failed${NC}"
+        echo "Check the backend URL and create a new enrollment token if this one expired or was used."
+        exit 1
+    fi
+fi
 
 # Create systemd service file
 echo -e "${YELLOW}Creating systemd service...${NC}"
-AGENT_ARGS="-backend=$BACKEND_URL"
-if [ -n "$AGENT_ADVERTISE_IP" ]; then
-    AGENT_ARGS="$AGENT_ARGS -advertise-ip=$AGENT_ADVERTISE_IP"
-fi
-if [ -n "$AGENT_PORT" ]; then
-    AGENT_ARGS="$AGENT_ARGS -port=$AGENT_PORT"
-fi
-
 cat > "$SERVICE_FILE" << EOF
 [Unit]
 Description=PowerBeacon Agent
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=root
-ExecStart=$INSTALL_DIR/$BINARY_NAME $AGENT_ARGS
+ExecStart=$INSTALL_DIR/$BINARY_NAME -backend $BACKEND_URL -state-file $STATE_FILE
 Restart=always
 RestartSec=10
-Environment="BACKEND_URL=$BACKEND_URL"
-Environment="AGENT_ADVERTISE_IP=$AGENT_ADVERTISE_IP"
-Environment="AGENT_PORT=$AGENT_PORT"
+# Exit status $EXIT_NOT_ENROLLED: credentials rejected, restarting would not help.
+RestartPreventExitStatus=$EXIT_NOT_ENROLLED
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
-# Reload systemd
 systemctl daemon-reload
 
-# Enable and start service
 echo -e "${YELLOW}Enabling and starting service...${NC}"
 systemctl enable powerbeacon-agent
-systemctl start powerbeacon-agent
+systemctl restart powerbeacon-agent
 
-# Check status
 sleep 2
 if systemctl is-active --quiet powerbeacon-agent; then
     echo -e "${GREEN}✓ PowerBeacon Agent installed and running successfully!${NC}"

@@ -34,14 +34,14 @@ RUN apk add --no-cache \
 # Copy the binary
 COPY --from=builder /app/build/powerbeacon-agent /powerbeacon-agent
 
-# Document the port the agent listens on (informational only,
-# has no effect when network_mode: host is used)
-EXPOSE 18080
+# The agent only opens outbound connections: no port to expose.
+# Credentials are written to the state file after enrollment; mount a volume on
+# /var/lib/powerbeacon-agent so they survive container recreation.
+VOLUME ["/var/lib/powerbeacon-agent"]
 
-# Environment variable defaults — all overridable at runtime
+# Environment variable defaults — all overridable at runtime.
+# AGENT_ENROLLMENT_TOKEN is only needed for the first start (or to re-enroll).
 ENV BACKEND_URL=http://localhost:8000
-ENV AGENT_PORT=18080
-ENV AGENT_BIND=0.0.0.0
-ENV AGENT_ADVERTISE_IP=
+ENV AGENT_STATE_FILE=/var/lib/powerbeacon-agent/state.json
 
 ENTRYPOINT ["/powerbeacon-agent"]

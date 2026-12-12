@@ -1,10 +1,11 @@
 # PowerBeacon Agent Installation Script for Windows
-# This script downloads and installs the PowerBeacon agent as a Windows service
+# Downloads the agent, enrolls it with a one-time token and installs it as a
+# Windows service. The agent only opens outbound connections to the backend:
+# no port has to be opened on this machine or its network.
 
 param(
     [string]$BackendURL = $env:BACKEND_URL,
-    [string]$AdvertiseIP = $env:AGENT_ADVERTISE_IP,
-    [string]$AgentPort = $env:AGENT_PORT
+    [string]$EnrollToken = $env:AGENT_ENROLLMENT_TOKEN
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,16 +18,18 @@ if ([string]::IsNullOrEmpty($BackendURL)) {
 $InstallDir = "$env:ProgramFiles\PowerBeacon"
 $BinaryName = "powerbeacon-agent.exe"
 $ServiceName = "PowerBeaconAgent"
+$StateDir = Join-Path $env:ProgramData "PowerBeacon"
+$StateFile = Join-Path $StateDir "agent-state.json"
 
 Write-Host "PowerBeacon Agent Installer" -ForegroundColor Green
 Write-Host "Backend URL: $BackendURL"
-if (-not [string]::IsNullOrEmpty($AdvertiseIP)) {
-    Write-Host "Advertise IP: $AdvertiseIP"
-}
-if (-not [string]::IsNullOrEmpty($AgentPort)) {
-    Write-Host "Agent Port: $AgentPort"
-}
 Write-Host ""
+
+if ([string]::IsNullOrEmpty($EnrollToken) -and -not (Test-Path $StateFile)) {
+    Write-Host "Error: an enrollment token is required for a new agent" -ForegroundColor Red
+    Write-Host "Create one in the web UI (Agents > Install Agent) and pass it with -EnrollToken."
+    exit 1
+}
 
 # Check if running as Administrator
 $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -90,15 +93,24 @@ try {
     exit 1
 }
 
+# Enroll now, so a bad token fails here rather than in the service logs. The
+# token is consumed and never written to the service definition.
+if (-not (Test-Path $StateDir)) {
+    New-Item -ItemType Directory -Path $StateDir | Out-Null
+}
+if (-not [string]::IsNullOrEmpty($EnrollToken)) {
+    Write-Host "Enrolling agent..." -ForegroundColor Yellow
+    & $BinaryPath -backend $BackendURL -state-file $StateFile -enroll-token $EnrollToken -enroll-only
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "✗ Enrollment failed" -ForegroundColor Red
+        Write-Host "Check the backend URL and create a new enrollment token if this one expired or was used."
+        exit 1
+    }
+}
+
 # Create Windows service using NSSM (if available) or Task Scheduler
 Write-Host "Setting up PowerBeacon Agent..." -ForegroundColor Yellow
-$AgentArguments = "-backend $BackendURL"
-if (-not [string]::IsNullOrEmpty($AdvertiseIP)) {
-    $AgentArguments += " -advertise-ip $AdvertiseIP"
-}
-if (-not [string]::IsNullOrEmpty($AgentPort)) {
-    $AgentArguments += " -port $AgentPort"
-}
+$AgentArguments = "-backend $BackendURL -state-file `"$StateFile`""
 # Check if NSSM is available
 $nssmPath = Get-Command nssm -ErrorAction SilentlyContinue
 
@@ -115,7 +127,7 @@ if ($nssmPath) {
     
     nssm set $ServiceName AppParameters $AgentArguments
     nssm set $ServiceName DisplayName "PowerBeacon Agent"
-    nssm set $ServiceName Description "PowerBeacon Wake-on-LAN Agent"
+    nssm set $ServiceName Description "PowerBeacon power relay agent"
     nssm set $ServiceName Start SERVICE_AUTO_START
     
     # Start service
@@ -201,9 +213,5 @@ if ($nssmPath) {
 Write-Host ""
 Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host ""
-Write-Host "The agent will automatically register with the backend at:" -ForegroundColor Cyan
+Write-Host "The agent connects to the backend at:" -ForegroundColor Cyan
 Write-Host "  $BackendURL" -ForegroundColor Cyan
-if (-not [string]::IsNullOrEmpty($AdvertiseIP)) {
-    Write-Host "It will advertise this IP to the backend:" -ForegroundColor Cyan
-    Write-Host "  $AdvertiseIP" -ForegroundColor Cyan
-}
