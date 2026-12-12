@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Agent } from "@/types";
-import { Copy, MoreVertical, Server, Trash2 } from "lucide-react";
+import { Copy, KeyRound, MoreVertical, Server, Trash2 } from "lucide-react";
 import { agentStatusConfig } from "./agentStatusConfig";
 
 interface AgentsGridProps {
@@ -20,6 +20,7 @@ interface AgentsGridProps {
   currentUserRole?: "superuser" | "admin" | "user" | "viewer";
   onCopyIp: (ip: string) => void;
   onRequestDelete: (agent: Agent) => void;
+  onRequestReenroll: (agent: Agent) => void;
 }
 
 export const AgentsGrid = ({
@@ -30,7 +31,11 @@ export const AgentsGrid = ({
   currentUserRole,
   onCopyIp,
   onRequestDelete,
+  onRequestReenroll,
 }: AgentsGridProps) => {
+  const isAdmin =
+    currentUserRole === "superuser" || currentUserRole === "admin";
+
   if (agents.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
@@ -84,6 +89,14 @@ export const AgentsGrid = ({
                       <Copy className="mr-2 h-4 w-4" />
                       Copy IP Address
                     </DropdownMenuItem>
+                    {isAdmin && (
+                      <DropdownMenuItem
+                        onClick={() => onRequestReenroll(agent)}
+                      >
+                        <KeyRound className="mr-2 h-4 w-4" />
+                        Re-enroll Agent
+                      </DropdownMenuItem>
+                    )}
                     {canDeleteAgent && (
                       <DropdownMenuItem
                         onClick={() => onRequestDelete(agent)}
@@ -128,6 +141,24 @@ export const AgentsGrid = ({
                 <div className="flex items-center justify-between gap-4">
                   <span>Devices</span>
                   <span className="text-foreground">{agent.device_count}</span>
+                </div>
+                <div className="flex items-start justify-between gap-4">
+                  <span>Plugins</span>
+                  <span className="flex flex-wrap justify-end gap-1">
+                    {agent.plugins.length === 0 ? (
+                      <span className="text-foreground">—</span>
+                    ) : (
+                      agent.plugins.map((plugin) => (
+                        <Badge
+                          key={plugin.name}
+                          variant="outline"
+                          title={`${plugin.description} (${plugin.actions.join(", ")})`}
+                        >
+                          {plugin.name}
+                        </Badge>
+                      ))
+                    )}
+                  </span>
                 </div>
               </div>
 

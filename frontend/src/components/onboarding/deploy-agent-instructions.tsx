@@ -10,8 +10,13 @@ const OnboardingAgentInstructions: React.FC = () => {
           Install the Agent
         </h4>
         <p className="text-muted-foreground mb-4 text-sm">
-          Run this command on any machine in your network to deploy a
-          Wake-on-LAN agent:
+          Agents run on an always-on machine in each network whose devices you
+          want to power on. They only connect out to this server, so no port has
+          to be opened on their network. Once setup is complete, open{" "}
+          <span className="text-foreground font-medium">
+            Agents &gt; Install Agent
+          </span>{" "}
+          to get a one-time enrollment token, then run:
         </p>
         <CodeBlock
           tabs={[
