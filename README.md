@@ -17,7 +17,7 @@
 >
 > - **Agents connect out to the backend** over a persistent WebSocket. Nothing listens on the agent host, so relays work behind NAT/CGNAT and the web UI can be hosted on a different network than the relays.
 > - **One-time enrollment tokens** replace hostname-based registration; the backend stores only token hashes.
-> - **Power plugins** on the agent: Wake-on-LAN is the first one; BMC plugins (iDRAC/Redfish, IPMI) come next.
+> - **Power plugins** on the agent: Wake-on-LAN, and Redfish for servers with a BMC (iDRAC, iLO...): power on, shut down, restart, force off/restart and power state. BMC passwords are stored encrypted.
 >
 > Agents 1.x cannot talk to this backend. Upgrade each agent and re-enroll it from the Agents page (**Re-enroll Agent** keeps its cluster and devices). See [Agent Architecture](docs/docs/architecture/agent.md).
 
@@ -37,7 +37,8 @@ PowerBeacon is a self-hosted Wake-on-LAN orchestration platform built around thr
 - Multi-agent Wake-on-LAN delivery for individual devices
 - Cluster-level wake orchestration
 - Outbound-only agents with one-time enrollment, live connection status and re-enrollment
-- Agent plugins (Wake-on-LAN today) announced to the backend with their actions and config schema
+- Agent plugins announced to the backend with their actions and config schema: Wake-on-LAN, and Redfish for servers with a BMC (iDRAC, iLO, XClarity, Supermicro, OpenBMC)
+- Per-device power method; plugin secrets (BMC passwords) encrypted at rest and never returned by the API
 - Local auth and OIDC authentication
 - Responsive UI for devices, clusters, agents, users, and settings
 
@@ -102,7 +103,7 @@ The schema has been refactored directly for the current development phase. If yo
 ## Key API routes
 
 - `POST /api/auth/login`
-- `GET /api/devices` and `POST /api/devices/{id}/wake`
+- `GET /api/devices`, `POST /api/devices/{id}/wake` and `POST /api/devices/{id}/power/{action}` (`power_on`, `power_off`, `power_off_force`, `reboot`, `reboot_force`, `status`)
 - `GET /api/clusters`, `GET /api/clusters/{id}`, and `POST /api/clusters/{id}/wake`
 - `GET /api/agents`, `POST /api/agents/enrollment-tokens`, `POST /api/agents/enroll`, and the agent WebSocket `GET /api/agents/ws`
 

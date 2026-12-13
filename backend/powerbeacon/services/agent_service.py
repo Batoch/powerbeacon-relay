@@ -38,9 +38,11 @@ class AgentService:
         plugin: str,
         action: str,
         config: dict[str, Any],
+        timeout: float | None = None,
     ) -> dict[str, Any]:
         """Run a plugin action on an agent.
 
+        The config may hold credentials: it is never logged.
         Raises AgentUnavailableError, AgentRequestError or TimeoutError.
         """
         logger.info("Dispatching %s.%s to agent %s (%s)", plugin, action, agent.hostname, agent.id)
@@ -48,7 +50,7 @@ class AgentService:
             agent.id,
             METHOD_POWER_EXECUTE,
             {"plugin": plugin, "action": action, "config": config},
-            timeout=self.timeout_sec,
+            timeout=timeout or self.timeout_sec,
         )
 
     async def dispatch_wol(

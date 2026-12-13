@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a JSON Schema of their config.
 
 ### Added
+- `redfish` plugin: power on, shut down, restart, force off/restart and power
+  state of servers through their BMC's Redfish API (iDRAC, iLO, XClarity,
+  Supermicro, OpenBMC).
+- Standard actions `power_off_force` and `reboot_force`.
 - One-time token enrollment (`-enroll-token`, `-enroll-only`) and a state
   file for credentials (`-state-file`).
 - Exit status 2 when the backend rejects the credentials.

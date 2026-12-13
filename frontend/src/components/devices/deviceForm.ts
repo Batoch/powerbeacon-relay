@@ -1,4 +1,6 @@
 import * as z from "zod";
+import type { PluginField } from "@/components/devices/powerPlugins";
+import { WOL_PLUGIN } from "@/components/devices/powerPlugins";
 import type { Device, DeviceCreate, DeviceUpdate } from "@/types";
 
 export const deviceFormSchema = z.object({
@@ -16,6 +18,9 @@ export const deviceFormSchema = z.object({
   tags: z.string().optional(),
   cluster_id: z.string().optional(),
   agent_ids: z.array(z.string()),
+  power_plugin: z.string(),
+  power_config: z.record(z.string(), z.unknown()),
+  power_secrets: z.record(z.string(), z.string()),
 });
 
 export type DeviceFormData = z.infer<typeof deviceFormSchema>;
@@ -31,7 +36,31 @@ export const getDeviceFormDefaults = (
   tags: device?.tags?.join(", ") || "",
   cluster_id: device?.cluster_id || "",
   agent_ids: device?.agents?.map((agent) => agent.id) || [],
+  power_plugin: device?.power_plugin || WOL_PLUGIN,
+  power_config: { ...(device?.power_config ?? {}) },
+  // Secrets are never sent back: empty means "keep the stored value".
+  power_secrets: {},
 });
+
+/** Required plugin fields left empty, as {field key: message}. */
+export const findMissingPowerFields = (
+  data: DeviceFormData,
+  fields: PluginField[],
+  storedSecretFields: string[],
+): Record<string, string> => {
+  const missing: Record<string, string> = {};
+  for (const field of fields) {
+    if (!field.required || field.type === "boolean") continue;
+    const value = field.secret
+      ? data.power_secrets[field.key]
+      : data.power_config[field.key];
+    const stored = field.secret && storedSecretFields.includes(field.key);
+    if ((value === undefined || value === "") && !stored) {
+      missing[field.key] = `${field.title} is required`;
+    }
+  }
+  return missing;
+};
 
 export const mapDeviceFormToPayload = (
   data: DeviceFormData,
@@ -52,5 +81,23 @@ export const mapDeviceFormToPayload = (
     tags,
     cluster_id: data.cluster_id || undefined,
     agent_ids: data.agent_ids,
+    ...mapPowerFields(data),
+  };
+};
+
+const mapPowerFields = (data: DeviceFormData) => {
+  const config = Object.fromEntries(
+    Object.entries(data.power_config).filter(
+      ([, value]) => value !== undefined && value !== "",
+    ),
+  );
+  const secrets = Object.fromEntries(
+    Object.entries(data.power_secrets).filter(([, value]) => value !== ""),
+  );
+  return {
+    power_plugin: data.power_plugin,
+    power_config: data.power_plugin === WOL_PLUGIN ? {} : config,
+    // Omitted when nothing was typed, so the stored secrets are kept.
+    ...(Object.keys(secrets).length > 0 ? { power_secrets: secrets } : {}),
   };
 };

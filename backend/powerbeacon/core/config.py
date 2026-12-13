@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     jwt_secret: str = "your-secret-key-change-in-production"
     jwt_expiration_hours: int = 24
 
+    # Key that encrypts device power credentials (BMC passwords...) at rest.
+    # A Fernet key (urlsafe base64 of 32 bytes). When empty, a key is derived
+    # from jwt_secret, so changing jwt_secret then makes stored credentials
+    # unreadable until they are entered again.
+    credentials_encryption_key: str = ""
+
     # CORS
     cors_origins: list[str] = [
         "http://localhost:3000",

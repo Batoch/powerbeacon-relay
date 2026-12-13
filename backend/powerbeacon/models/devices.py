@@ -1,9 +1,9 @@
 import uuid
 from datetime import UTC, datetime
 from enum import Enum
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import JSON, Column, DateTime
+from sqlalchemy import JSON, Column, DateTime, Text
 from sqlmodel import Field, Relationship, SQLModel
 
 from powerbeacon.models.links import DeviceAgentLink
@@ -16,6 +16,21 @@ if TYPE_CHECKING:
 
 def get_datetime_utc() -> datetime:
     return datetime.now(UTC)
+
+
+# Plugin used when a device has no other power method: Wake-on-LAN through its
+# agents, configured from the device's MAC and IP addresses.
+DEFAULT_POWER_PLUGIN = "wol"
+PLUGIN_NAME_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+
+
+class PowerAction(str, Enum):
+    POWER_ON = "power_on"
+    POWER_OFF = "power_off"
+    POWER_OFF_FORCE = "power_off_force"
+    REBOOT = "reboot"
+    REBOOT_FORCE = "reboot_force"
+    STATUS = "status"
 
 
 class OSType(str, Enum):
@@ -42,10 +57,18 @@ class DeviceBase(SQLModel):
     description: str | None = None
     tags: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     cluster_id: uuid.UUID | None = Field(default=None, foreign_key="clusters.id", index=True)
+    # Agent plugin that drives the device's power, and its non-secret settings
+    # (e.g. the BMC address for "redfish"). Secrets are stored apart, encrypted.
+    power_plugin: str = Field(
+        default=DEFAULT_POWER_PLUGIN, max_length=64, regex=PLUGIN_NAME_PATTERN
+    )
+    power_config: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
 
 
 class DeviceCreate(DeviceBase):
     agent_ids: list[uuid.UUID] = Field(default_factory=list)
+    # Write-only secrets for the power plugin (e.g. {"password": "..."}).
+    power_secrets: dict[str, str] | None = None
 
 
 class DeviceUpdate(SQLModel):
@@ -58,6 +81,11 @@ class DeviceUpdate(SQLModel):
     tags: list[str] | None = None
     cluster_id: uuid.UUID | None = None
     agent_ids: list[uuid.UUID] | None = None
+    power_plugin: str | None = Field(default=None, max_length=64, regex=PLUGIN_NAME_PATTERN)
+    power_config: dict[str, Any] | None = None
+    # Omitted: keep the stored secrets (they are dropped if power_plugin changes).
+    # Given: replace them; {} clears them.
+    power_secrets: dict[str, str] | None = None
 
 
 class Device(DeviceBase, table=True):
@@ -65,6 +93,8 @@ class Device(DeviceBase, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     owner_id: uuid.UUID | None = Field(default=None, foreign_key="users.id", index=True)
+    # Fernet token of the JSON power secrets (see powerbeacon.core.credentials).
+    power_secrets_encrypted: str | None = Field(default=None, sa_column=Column(Text))
     created_at: datetime | None = Field(
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),
@@ -96,8 +126,19 @@ class DevicePublic(DeviceBase):
     owner_name: str | None = None
     cluster_name: str | None = None
     agents: list[DeviceAgentPublic] = Field(default_factory=list)
+    # Names of the stored power secrets; their values are never returned.
+    power_secret_fields: list[str] = Field(default_factory=list)
 
 
 class DevicesPublic(SQLModel):
     devices: list[DevicePublic]
     count: int
+
+
+class PowerActionResult(SQLModel):
+    message: str
+    action: PowerAction
+    plugin: str
+    agents: list[str] = Field(default_factory=list)
+    # What the plugin returned, e.g. {"power_state": "On"} for status.
+    result: dict[str, Any] | None = None

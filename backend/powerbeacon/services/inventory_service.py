@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 
+from powerbeacon.core.credentials import CredentialsUnreadableError, decrypt_secrets
 from powerbeacon.models.agents import Agent, AgentPublic
 from powerbeacon.models.clusters import Cluster, ClusterDetailPublic, ClusterPublic
 from powerbeacon.models.devices import Device, DeviceAgentPublic, DevicePublic
@@ -28,11 +29,20 @@ def serialize_agent(agent: Agent) -> AgentPublic:
     )
 
 
+def _power_secret_fields(device: Device) -> list[str]:
+    try:
+        return sorted(decrypt_secrets(device.power_secrets_encrypted))
+    except CredentialsUnreadableError:
+        return []
+
+
 def serialize_device(device: Device) -> DevicePublic:
     sorted_agents = sorted(device.agents, key=lambda agent: agent.hostname.lower())
     return DevicePublic.model_validate(
         device,
         update={
+            "power_config": device.power_config or {},
+            "power_secret_fields": _power_secret_fields(device),
             "owner_name": device.owner.full_name if device.owner else None,
             "cluster_name": device.cluster.name if device.cluster else None,
             "agents": [

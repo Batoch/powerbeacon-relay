@@ -18,11 +18,15 @@ import (
 )
 
 // Standard actions. A plugin lists the ones it supports in Info.Actions.
+// power_off and reboot ask the operating system to shut down cleanly; the
+// _force variants cut or cycle the power without waiting for it.
 const (
-	ActionPowerOn  = "power_on"
-	ActionPowerOff = "power_off"
-	ActionReboot   = "reboot"
-	ActionStatus   = "status"
+	ActionPowerOn       = "power_on"
+	ActionPowerOff      = "power_off"
+	ActionPowerOffForce = "power_off_force"
+	ActionReboot        = "reboot"
+	ActionRebootForce   = "reboot_force"
+	ActionStatus        = "status"
 )
 
 var (

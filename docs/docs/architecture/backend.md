@@ -80,6 +80,7 @@ All route modules are attached under a single `/api` prefix via `APIRouter`.
     - `JWT_SECRET` must be a strong, random value (minimum 32 characters).
     - Never commit secrets to version control.
     - Rotate `JWT_SECRET` periodically; existing tokens will become invalid.
+    - Set `CREDENTIALS_ENCRYPTION_KEY` before storing BMC passwords, so that rotating `JWT_SECRET` does not affect them.
     - Use a secrets manager (Vault, AWS Secrets Manager, etc.) in production.
 
 Configuration is handled by a `Settings` class (`powerbeacon/core/config.py`) using pydantic-settings. Values are read from the environment or a `.env` file at the root of the backend directory.
@@ -88,6 +89,7 @@ Configuration is handled by a `Settings` class (`powerbeacon/core/config.py`) us
 | --- | --- | --- |
 | `DB_URL` | `postgresql+psycopg2://powerbeacon:changeMe@db:5432/powerbeacon` | Database connection string |
 | `JWT_SECRET` | _(insecure default)_ | HMAC secret for JWT signing — **must be changed in production** |
+| `CREDENTIALS_ENCRYPTION_KEY` | _(derived from `JWT_SECRET`)_ | Fernet key that encrypts device power secrets (BMC passwords). Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Without it the key is derived from `JWT_SECRET`, so rotating `JWT_SECRET` then makes stored secrets unreadable until they are entered again |
 | `JWT_EXPIRATION_HOURS` | `24` | JWT lifetime in hours |
 | `FRONTEND_URL` | `http://localhost:5173` | Used for OIDC callback redirect |
 | `CORS_ORIGINS` | `["http://localhost:3000","http://localhost:5173"]` | Allowed CORS origins |

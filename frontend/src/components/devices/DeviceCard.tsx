@@ -4,6 +4,22 @@
 import { deviceApi } from "@/api/devices";
 import { useAuthStore } from "@/auth/useAuth";
 import { OnlinePill } from "@/components/devices/OnlinePill";
+import {
+  FORCE_ACTIONS,
+  pluginLabel,
+  POWER_ACTION_LABELS,
+  WOL_PLUGIN,
+} from "@/components/devices/powerPlugins";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -19,14 +35,17 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { type Device } from "@/types";
+import { type Device, type PowerAction } from "@/types";
 import {
+  Activity,
   Clock,
   Copy,
   Edit,
   MoreVertical,
   Network,
   Power,
+  PowerOff,
+  RotateCcw,
   Server,
   ToggleLeft,
   ToggleRight,
@@ -51,11 +70,15 @@ export const DeviceCard = ({
 }: DeviceCardProps) => {
   const { user, hasPermission } = useAuthStore();
   const [isWaking, setIsWaking] = useState(false);
+  const [runningAction, setRunningAction] = useState<PowerAction | null>(null);
+  const [confirmAction, setConfirmAction] = useState<PowerAction | null>(null);
 
   const canManageDevice =
     hasPermission("manage_devices") || device.owner_id === user?.id;
   const canWake = hasPermission("wake_device");
   const isViewer = user?.role === "viewer";
+  const usesWakeOnLan = (device.power_plugin || WOL_PLUGIN) === WOL_PLUGIN;
+  const canControl = !isViewer && canWake && canManageDevice;
 
   const handleWake = async () => {
     setIsWaking(true);
@@ -75,6 +98,42 @@ export const DeviceCard = ({
       );
     } finally {
       setIsWaking(false);
+    }
+  };
+
+  const runPowerAction = async (action: PowerAction) => {
+    setRunningAction(action);
+    try {
+      const response = await deviceApi.power(device.id, action);
+      const { result } = response.data;
+      if (action === "status") {
+        const state = result?.power_state ?? "unknown";
+        const health = result?.health ? `, health ${result.health}` : "";
+        toast.info(`${device.name}: power ${state}${health}`);
+      } else if (result?.changed === false) {
+        toast.info(`${device.name} is already ${result.power_state_before}.`);
+      } else {
+        toast.success(response.data.message);
+      }
+    } catch (err) {
+      const error = err as {
+        response?: { data?: { detail?: string; message?: string } };
+      };
+      toast.error(
+        error.response?.data?.detail ||
+          error.response?.data?.message ||
+          `${POWER_ACTION_LABELS[action]} failed`,
+      );
+    } finally {
+      setRunningAction(null);
+    }
+  };
+
+  const requestPowerAction = (action: PowerAction) => {
+    if (FORCE_ACTIONS.includes(action)) {
+      setConfirmAction(action);
+    } else {
+      void runPowerAction(action);
     }
   };
 
@@ -113,11 +172,58 @@ export const DeviceCard = ({
                 <MoreVertical className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onClick={handleCopyMac}>
                 <Copy className="mr-2 h-4 w-4" />
                 Copy MAC Address
               </DropdownMenuItem>
+
+              {!usesWakeOnLan && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={runningAction !== null}
+                    onClick={() => requestPowerAction("status")}
+                  >
+                    <Activity className="mr-2 h-4 w-4" />
+                    {POWER_ACTION_LABELS.status}
+                  </DropdownMenuItem>
+                  {canControl && (
+                    <>
+                      <DropdownMenuItem
+                        disabled={runningAction !== null}
+                        onClick={() => requestPowerAction("reboot")}
+                      >
+                        <RotateCcw className="mr-2 h-4 w-4" />
+                        {POWER_ACTION_LABELS.reboot}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={runningAction !== null}
+                        onClick={() => requestPowerAction("power_off")}
+                      >
+                        <PowerOff className="mr-2 h-4 w-4" />
+                        {POWER_ACTION_LABELS.power_off}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        disabled={runningAction !== null}
+                        onClick={() => requestPowerAction("reboot_force")}
+                      >
+                        <RotateCcw className="mr-2 h-4 w-4" />
+                        {POWER_ACTION_LABELS.reboot_force}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        disabled={runningAction !== null}
+                        onClick={() => requestPowerAction("power_off_force")}
+                      >
+                        <PowerOff className="mr-2 h-4 w-4" />
+                        {POWER_ACTION_LABELS.power_off_force}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </>
+              )}
 
               {canManageDevice && !isViewer && (
                 <>
@@ -164,6 +270,10 @@ export const DeviceCard = ({
             textTrue="Active"
             textFalse="Inactive"
           />
+          <Badge variant="outline" className="gap-1">
+            <Power className="h-3 w-3" />
+            {pluginLabel(device.power_plugin || WOL_PLUGIN)}
+          </Badge>
           {device.tags.map((tag) => (
             <Badge
               key={tag}
@@ -249,11 +359,48 @@ export const DeviceCard = ({
               disabled={isWaking}
             >
               <Power className="mr-2 h-4 w-4" />
-              {isWaking ? "Waking..." : "Wake"}
+              {usesWakeOnLan
+                ? isWaking
+                  ? "Waking..."
+                  : "Wake"
+                : isWaking
+                  ? "Powering on..."
+                  : "Power on"}
             </Button>
           </div>
         )}
       </CardContent>
+
+      <AlertDialog
+        open={confirmAction !== null}
+        onOpenChange={(open) => !open && setConfirmAction(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmAction && POWER_ACTION_LABELS[confirmAction]}:{" "}
+              {device.name}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This cuts the power without letting the operating system shut
+              down. Unsaved work on the machine is lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                const action = confirmAction;
+                setConfirmAction(null);
+                if (action) void runPowerAction(action);
+              }}
+            >
+              {confirmAction && POWER_ACTION_LABELS[confirmAction]}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 };

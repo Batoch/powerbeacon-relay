@@ -6,7 +6,7 @@ tags:
 
 # Agent Architecture
 
-The PowerBeacon Agent is a small, self-contained Go binary that runs inside each network whose devices PowerBeacon powers on. It acts as a relay: the backend decides what to do, the agent does it locally with one of its **plugins** (Wake-on-LAN today; BMCs such as iDRAC next).
+The PowerBeacon Agent is a small, self-contained Go binary that runs inside each network whose devices PowerBeacon powers on. It acts as a relay: the backend decides what to do, the agent does it locally with one of its **plugins** (Wake-on-LAN, and Redfish for servers with a BMC such as iDRAC or iLO).
 
 **The agent only opens outbound connections.** It enrolls once over HTTP(S), then keeps a WebSocket open to the backend and receives commands on it. Nothing listens on the agent host, so an agent works behind NAT, CGNAT or a firewall that blocks inbound traffic, and the web UI can be hosted anywhere the agents can reach.
 
@@ -46,6 +46,7 @@ agent/
 │   ├── agent/                 # Dispatcher: backend method -> plugin or probe
 │   ├── plugin/                # Plugin interface and registry
 │   ├── plugins/
+│   │   ├── redfishplugin/     # Redfish BMC plugin (iDRAC, iLO...)
 │   │   └── wolplugin/         # Wake-on-LAN plugin
 │   ├── state/                 # Credentials file (load/save, 0600)
 │   ├── reachability/          # Device probe and network discovery
@@ -145,7 +146,7 @@ A plugin is one way of acting on a machine's power. Each one describes itself to
 }
 ```
 
-`actions` uses the standard names `power_on`, `power_off`, `reboot` and `status`. `config_schema` is a JSON Schema of the target config the plugin expects, so the UI can render the right form for any plugin. The backend stores the list per agent and shows it on the Agents page.
+`actions` uses the standard names `power_on`, `power_off` (clean shutdown), `power_off_force`, `reboot` (clean restart), `reboot_force` and `status`. `config_schema` is a JSON Schema of the target config the plugin expects, so the UI can render the right form for any plugin. The backend stores the list per agent and shows it on the Agents page.
 
 ### `wol`
 
@@ -156,6 +157,29 @@ A plugin is one way of acting on a machine's power. Each one describes itself to
 | `port`      | `9`               | UDP port |
 
 The magic packet is 6 × `0xFF` followed by the MAC repeated 16 times (102 bytes).
+
+### `redfish`
+
+Drives a server through its BMC's [Redfish](https://www.dmtf.org/standards/redfish) API: Dell iDRAC, HPE iLO, Lenovo XClarity, Supermicro, OpenBMC. The agent reaches the BMC from its own network, so the BMC never has to be exposed to the backend.
+
+| Config key        | Default    | Description |
+| ----------------- | ---------- | ----------- |
+| `host`            | (required) | `10.0.0.5`, `idrac.lan:8443` or `https://idrac.lan`. HTTPS when no scheme is given |
+| `username`        | (required) | BMC account |
+| `password`        | (required) | BMC password. Write-only: stored encrypted by the backend, never shown again |
+| `system_id`       | —          | Member of `/redfish/v1/Systems` (e.g. `System.Embedded.1`). Only needed when the BMC manages several systems |
+| `tls_skip_verify` | `false`    | Accept the BMC's certificate without checking it (most BMCs ship a self-signed one) |
+
+| Action            | Redfish `ResetType` | When already in the target state |
+| ----------------- | ------------------- | -------------------------------- |
+| `power_on`        | `On`                | Nothing sent, `changed: false` |
+| `power_off`       | `GracefulShutdown`  | Nothing sent, `changed: false` |
+| `power_off_force` | `ForceOff`          | Nothing sent, `changed: false` |
+| `reboot`          | `GracefulRestart`   | Refused while the server is off |
+| `reboot_force`    | `ForceRestart`      | Refused while the server is off |
+| `status`          | —                   | Returns `power_state`, `health`, `manufacturer`, `model`, `system_id` |
+
+The plugin reads the allowed `ResetType` values from the system (or its `@Redfish.ActionInfo`) and refuses an action the BMC does not support instead of sending it; older iDRACs, for instance, have no `GracefulRestart`. It authenticates with HTTP Basic on every request, never follows redirects, and only follows `/redfish/...` links on the configured host.
 
 ### Writing a plugin
 
@@ -227,4 +251,9 @@ The 1.x flags `-port`, `-bind` and `-advertise-ip` are accepted and ignored.
 
 ## Relationship to Backend
 
-The backend never connects to agents. When a user wakes a device, the backend sends `power.execute` (plugin `wol`) to every connected agent associated with the device, concurrently, and reports which agents succeeded, failed or were offline. The reachability poller and network discovery use the same socket.
+The backend never connects to agents. Each device has a power method: an agent plugin (`power_plugin`, `wol` by default), its settings (`power_config`) and its secrets, stored encrypted (see [backend configuration](backend.md#configuration)).
+
+- **Wake-on-LAN**: the backend sends `power.execute` to every connected agent associated with the device, concurrently, and reports which agents succeeded, failed or were offline.
+- **Other plugins** (e.g. `redfish`): the backend merges the settings and the decrypted secrets into the config and sends it to one agent that reports the plugin, trying the next one only if that agent is offline or reports an error. After a timeout it stops, because the command may already have reached the BMC; `status` is the exception, as it is safe to retry.
+
+The reachability poller and network discovery use the same socket.
