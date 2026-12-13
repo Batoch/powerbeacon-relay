@@ -4,7 +4,7 @@
 - Treat the backend as the control plane and the Go agent as the execution plane.
 - Do not implement direct Wake-on-LAN packet sending in backend routes/services; dispatch WOL through agents.
 - Assume containerized backend/frontend may not have direct LAN broadcast access on Windows/macOS Docker Desktop. Prefer host-installed agents for reliable WOL.
-- Preserve the boundary: frontend -> backend API -> agent -> LAN broadcast.
+- Preserve the boundary: frontend -> backend API <- agent (outbound WebSocket) -> plugin (e.g. LAN broadcast).
 
 See `ARCHITECTURE.md` and `IMPLEMENTATION.md` for detailed context.
 
@@ -43,7 +43,7 @@ Run checks only for the areas you changed, but do not skip component-specific li
 - Setup/onboarding flow is `/api/setup/status` then `/api/setup/init`.
 - OIDC configuration endpoints are `GET/PUT /api/config/oidc`.
 - Keep backend routes under `/api` and follow existing router-per-domain structure in `backend/powerbeacon/routes/`.
-- In agent code, keep token-protected `/wol` behavior and heartbeat/registration lifecycle intact.
+- In agent code, keep the transport outbound-only, power actions behind plugins, and enrollment/reconnection behavior intact.
 
 ## Code Style
 - Match existing style in each subproject instead of introducing new patterns.

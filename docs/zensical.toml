@@ -27,7 +27,7 @@ site_author = "Konstantinos Andreou"
 # The site_url is the canonical URL for your site. When building online
 # documentation you should set this.
 # Read more: https://zensical.org/docs/setup/basics/#site_url
-site_url = "https://kotsiossp97.github.io/powerbeacon/"
+site_url = "https://batoch.github.io/powerbeacon-relay/"
 
 # The copyright notice appears in the page footer and can contain an HTML
 # fragment.
@@ -37,8 +37,8 @@ copyright = """
 Copyright &copy; 2026 Konstantinos Andreou. All rights reserved.
 """
 
-repo_url = "https://github.com/kotsiossp97/powerbeacon"
-repo_name = "kotsiossp97/powerbeacon"
+repo_url = "https://github.com/Batoch/powerbeacon-relay"
+repo_name = "Batoch/powerbeacon-relay"
 
 
 nav = [
@@ -348,4 +348,4 @@ primary = "indigo"
 
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
-link = "https://github.com/kotsiossp97/powerbeacon"
+link = "https://github.com/Batoch/powerbeacon-relay"

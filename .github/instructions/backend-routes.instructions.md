@@ -20,7 +20,7 @@ applyTo:
 ## Wake-On-LAN Dispatch Rule
 - Do not send WOL packets directly from backend routes or services.
 - Dispatch wake operations through the agent communication path only.
-- Preserve agent registration, token, and heartbeat assumptions used by device wake flows.
+- Reach agents only through the agent hub (services/agent_hub.py, services/agent_service.py): agents connect to the backend, never the reverse. The hub is in-process, so the backend runs a single worker.
 
 ## Service Layer Conventions
 - Keep business logic in service modules and keep route handlers focused on request/response orchestration.

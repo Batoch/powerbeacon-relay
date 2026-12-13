@@ -7,7 +7,7 @@ BINARY_NAME=powerbeacon-agent
 BUILD_DIR=build
 
 # Version
-VERSION=1.0.7
+VERSION=2.0.0
 
 # Build flags
 LDFLAGS=-ldflags "-s -w -X main.Version=$(VERSION)"

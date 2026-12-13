@@ -70,12 +70,17 @@ services:
     container_name: powerbeacon-agent-dev
     environment:
       BACKEND_URL: http://localhost:8000
+      # Create one in the UI (Agents > Install Agent) for the first start.
+      AGENT_ENROLLMENT_TOKEN: ${AGENT_ENROLLMENT_TOKEN:-}
+    volumes:
+      - agent_state_dev:/var/lib/powerbeacon-agent
     network_mode: host
     depends_on:
       - backend
 
 volumes:
   postgres_data_dev:
+  agent_state_dev:
 
 networks:
   powerbeacon-dev:

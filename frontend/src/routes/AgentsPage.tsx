@@ -36,6 +36,7 @@ export const AgentsPage = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
+  const [agentToReenroll, setAgentToReenroll] = useState<Agent | null>(null);
   const [agentToDelete, setAgentToDelete] = useState<Agent | null>(null);
 
   const handleCopyIp = (ip: string) => {
@@ -112,7 +113,7 @@ export const AgentsPage = () => {
         <div>
           <h1 className="text-foreground text-2xl font-semibold">Agents</h1>
           <p className="text-muted-foreground">
-            Monitor connected Wake-on-LAN agents
+            Relays connected from each of your networks
           </p>
         </div>
         <div className="flex gap-2">
@@ -127,7 +128,13 @@ export const AgentsPage = () => {
             />
             Refresh
           </Button>
-          <Button size="sm" onClick={() => setIsInstallDialogOpen(true)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              setAgentToReenroll(null);
+              setIsInstallDialogOpen(true);
+            }}
+          >
             <Download className="mr-2 h-4 w-4" />
             Install Agent
           </Button>
@@ -151,6 +158,10 @@ export const AgentsPage = () => {
         currentUserRole={user?.role}
         onCopyIp={handleCopyIp}
         onRequestDelete={setAgentToDelete}
+        onRequestReenroll={(agent: Agent) => {
+          setAgentToReenroll(agent);
+          setIsInstallDialogOpen(true);
+        }}
       />
 
       {error && (
@@ -170,7 +181,9 @@ export const AgentsPage = () => {
         >
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold">
-              Install PowerBeacon Agent
+              {agentToReenroll
+                ? `Re-enroll ${agentToReenroll.hostname}`
+                : "Install PowerBeacon Agent"}
             </DialogTitle>
             <DialogDescription className="hidden">
               Install the PowerBeacon agent on a machine in your local network
@@ -178,7 +191,7 @@ export const AgentsPage = () => {
             </DialogDescription>
           </DialogHeader>
           <div className="no-scrollbar -mx-4 max-h-[80svh] overflow-y-auto px-4">
-            <AgentInstallInstructions />
+            <AgentInstallInstructions agent={agentToReenroll} />
             <DialogFooter className="mt-2 mb-0">
               <Button
                 variant="outline"

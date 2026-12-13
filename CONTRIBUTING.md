@@ -62,4 +62,4 @@ make run
 ## Code Conventions
 - **Frontend:** Use `react-router` package imports. Alias `@/*` maps to `frontend/src/*`. Use centralized API helpers.
 - **Backend:** Keep routes under `/api` and follow the router-per-domain structure in `backend/powerbeacon/routes/`.
-- **Agent:** Keep token-protected `/wol` behavior and heartbeat/registration lifecycle intact.
+- **Agent:** Keep the transport outbound-only (the agent opens every connection) and power actions behind plugins; see `docs/docs/architecture/agent.md`.

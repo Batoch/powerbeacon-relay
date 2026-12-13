@@ -1,20 +1,25 @@
-[![Docker Image CI/CD](https://github.com/kotsiossp97/powerbeacon/actions/workflows/docker-image.yml/badge.svg)](https://github.com/kotsiossp97/powerbeacon/actions/workflows/docker-image.yml)
-[![Agent Docker Image CI/CD](https://github.com/kotsiossp97/powerbeacon/actions/workflows/agent-image.yml/badge.svg)](https://github.com/kotsiossp97/powerbeacon/actions/workflows/agent-image.yml)
-[![Documentation](https://github.com/kotsiossp97/powerbeacon/actions/workflows/docs.yml/badge.svg)](https://github.com/kotsiossp97/powerbeacon/actions/workflows/docs.yml)
-![Docker Pulls](https://img.shields.io/docker/pulls/kotsiossp97/powerbeacon?style=flat&logo=docker&label=Docker%20Pulls)
-![Agent Docker Pulls](https://img.shields.io/docker/pulls/kotsiossp97/powerbeacon-agent?style=flat&logo=docker&label=Agent%20Docker%20Pulls)
-![Docker Image Size](https://img.shields.io/docker/image-size/kotsiossp97/powerbeacon?logo=docker&label=Image%20Size)
-![Agent Image Size](https://img.shields.io/docker/image-size/kotsiossp97/powerbeacon-agent?logo=docker&label=Agent%20Image%20Size)
+[![Docker Image CI/CD](https://github.com/Batoch/powerbeacon-relay/actions/workflows/docker-image.yml/badge.svg)](https://github.com/Batoch/powerbeacon-relay/actions/workflows/docker-image.yml)
+[![Agent Docker Image CI/CD](https://github.com/Batoch/powerbeacon-relay/actions/workflows/agent-image.yml/badge.svg)](https://github.com/Batoch/powerbeacon-relay/actions/workflows/agent-image.yml)
+[![Documentation](https://github.com/Batoch/powerbeacon-relay/actions/workflows/docs.yml/badge.svg)](https://github.com/Batoch/powerbeacon-relay/actions/workflows/docs.yml)
 
 <p align="center">
-   <img src="https://raw.githubusercontent.com/kotsiossp97/powerbeacon/refs/heads/main/docs/docs/assets/banner-900x300.png" alt="PowerBeacon banner" width="760" />
+   <img src="https://raw.githubusercontent.com/Batoch/powerbeacon-relay/refs/heads/main/docs/docs/assets/banner-900x300.png" alt="PowerBeacon banner" width="760" />
 </p>
 
 # PowerBeacon
 
-[GitHub Repository](https://github.com/kotsiossp97/powerbeacon) | [Report an Issue](https://github.com/kotsiossp97/powerbeacon/issues) | [Documentation](https://kotsiossp97.github.io/powerbeacon/)
+[GitHub Repository](https://github.com/Batoch/powerbeacon-relay) | [Report an Issue](https://github.com/Batoch/powerbeacon-relay/issues) | [Documentation](https://batoch.github.io/powerbeacon-relay/)
 
 **A Centralized Wake-on-LAN (WoL) Orchestration Platform**
+
+> [!NOTE]
+> **This is a fork of [kotsiossp97/powerbeacon](https://github.com/kotsiossp97/powerbeacon)** (MIT) that turns it into a multi-site remote power platform:
+>
+> - **Agents connect out to the backend** over a persistent WebSocket. Nothing listens on the agent host, so relays work behind NAT/CGNAT and the web UI can be hosted on a different network than the relays.
+> - **One-time enrollment tokens** replace hostname-based registration; the backend stores only token hashes.
+> - **Power plugins** on the agent: Wake-on-LAN is the first one; BMC plugins (iDRAC/Redfish, IPMI) come next.
+>
+> Agents 1.x cannot talk to this backend. Upgrade each agent and re-enroll it from the Agents page (**Re-enroll Agent** keeps its cluster and devices). See [Agent Architecture](docs/docs/architecture/agent.md).
 
 PowerBeacon is a self-hosted Wake-on-LAN orchestration platform built around three layers: a FastAPI backend, a React frontend, and one or more Go agents that run close to the target LAN.
 
@@ -31,17 +36,18 @@ PowerBeacon is a self-hosted Wake-on-LAN orchestration platform built around thr
 - Cluster management for organizing devices and agents
 - Multi-agent Wake-on-LAN delivery for individual devices
 - Cluster-level wake orchestration
-- Agent registration, heartbeat tracking, and cluster visibility
+- Outbound-only agents with one-time enrollment, live connection status and re-enrollment
+- Agent plugins (Wake-on-LAN today) announced to the backend with their actions and config schema
 - Local auth and OIDC authentication
 - Responsive UI for devices, clusters, agents, users, and settings
 
 ## Architecture summary
 
 ```text
-Frontend -> Backend API -> PowerBeacon Agent -> LAN broadcast -> Target device
+Browser -> Frontend + Backend API  <== WebSocket opened by the agent ==  PowerBeacon Agent -> plugin (WOL broadcast) -> Target device
 ```
 
-The backend stays the control plane. It never sends magic packets directly; all WOL traffic is dispatched through registered agents.
+The backend stays the control plane. It never sends magic packets directly and never connects to agents: each agent keeps an outbound WebSocket to the backend and receives its commands on it. Run one agent per network; all of them show up in the same UI.
 
 ## Quick start
 
@@ -88,7 +94,7 @@ The schema has been refactored directly for the current development phase. If yo
 
 ## Agent container image
 
-- Dedicated image: `kotsiossp97/powerbeacon-agent`
+- Dedicated image: `ghcr.io/batoch/powerbeacon-relay-agent` (GitHub Container Registry; also pushed to Docker Hub when the `DOCKERHUB_*` secrets are set)
 - Multi-architecture support: `linux/amd64` and `linux/arm64`
 - Built and published by the dedicated GitHub Actions workflow in `.github/workflows/agent-image.yml`
 - On tag pushes, the workflow builds the agent image only when there are changes under `agent/`
@@ -98,16 +104,16 @@ The schema has been refactored directly for the current development phase. If yo
 - `POST /api/auth/login`
 - `GET /api/devices` and `POST /api/devices/{id}/wake`
 - `GET /api/clusters`, `GET /api/clusters/{id}`, and `POST /api/clusters/{id}/wake`
-- `GET /api/agents`, `POST /api/agents/register`, and `POST /api/agents/heartbeat`
+- `GET /api/agents`, `POST /api/agents/enrollment-tokens`, `POST /api/agents/enroll`, and the agent WebSocket `GET /api/agents/ws`
 
 ## Wake behavior
 
-When a device is woken, PowerBeacon resolves every agent associated with that device and attempts dispatch through all online agents. This improves reliability when the same machine can be reached from multiple relay hosts or overlapping network segments.
+When a device is woken, PowerBeacon resolves every agent associated with that device and attempts dispatch through all connected agents, concurrently. This improves reliability when the same machine can be reached from multiple relay hosts or overlapping network segments.
 
 ## Documentation
 
 - Interactive API docs: `http://localhost:8000/api/docs`
-- Project docs: [PowerBeacon Documentation](https://kotsiossp97.github.io/powerbeacon/)
+- Project docs: [PowerBeacon Documentation](https://batoch.github.io/powerbeacon-relay/)
 
 ## License
 

@@ -8,7 +8,7 @@ set -e
 
 BINARY_NAME="powerbeacon-agent"
 BUILD_DIR="build"
-VERSION="1.0.7"
+VERSION="2.0.0"
 
 build_linux() {
     echo "Building for Linux (amd64)..."

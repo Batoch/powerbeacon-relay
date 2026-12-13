@@ -156,11 +156,19 @@ export interface Token {
   token_type: string;
 }
 
+export interface AgentPlugin {
+  name: string;
+  version: string;
+  description: string;
+  actions: string[];
+  config_schema?: Record<string, unknown> | null;
+}
+
 export interface Agent {
   id: string;
   hostname: string;
+  /** Address the agent last connected from (agents connect out to the backend). */
   ip: string;
-  port: number;
   os: "linux" | "windows" | "darwin";
   version: string;
   status: "online" | "offline";
@@ -171,17 +179,16 @@ export interface Agent {
   cluster_id?: string;
   cluster_name?: string;
   device_count: number;
+  plugins: AgentPlugin[];
 }
 
-export interface AgentRegistration {
-  hostname: string;
-  ip: string;
-  os: string;
-  version: string;
-}
-
-export interface AgentHeartbeat {
-  agent_id: string;
+export interface EnrollmentToken {
+  id: string;
+  /** Shown once: the backend only stores its hash. */
+  token: string;
+  expires_at: string;
+  /** Set when the token re-enrolls an existing agent. */
+  agent_id?: string | null;
 }
 
 export interface AgentsPublic {

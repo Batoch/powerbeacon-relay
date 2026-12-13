@@ -125,7 +125,7 @@ export const AboutPowerBeaconCard = ({
               className="hover:bg-muted/50 hover:border-primary flex flex-col items-center rounded border p-3 transition-colors"
               href={
                 metadata?.repo_url ||
-                "https://github.com/kotsiossp97/powerbeacon"
+                "https://github.com/Batoch/powerbeacon-relay"
               }
               target="_blank"
               rel="noopener noreferrer"
@@ -138,7 +138,7 @@ export const AboutPowerBeaconCard = ({
               href={
                 metadata?.repo_url
                   ? `${metadata?.repo_url}/issues`
-                  : "https://github.com/kotsiossp97/powerbeacon/issues"
+                  : "https://github.com/Batoch/powerbeacon-relay/issues"
               }
               target="_blank"
               rel="noopener noreferrer"
@@ -151,7 +151,7 @@ export const AboutPowerBeaconCard = ({
               href={
                 metadata?.release_url ||
                 `${metadata?.repo_url}/releases` ||
-                "https://github.com/kotsiossp97/powerbeacon/releases"
+                "https://github.com/Batoch/powerbeacon-relay/releases"
               }
               target="_blank"
               rel="noopener noreferrer"

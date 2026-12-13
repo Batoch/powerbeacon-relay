@@ -1,4 +1,6 @@
 import datetime as dt
+import hashlib
+import secrets
 from typing import Any
 
 import jwt
@@ -32,3 +34,17 @@ def verify_password(plain_password: str, hashed_password: str) -> tuple[bool, st
 
 def get_password_hash(password: str) -> str:
     return password_hash.hash(password)
+
+
+def generate_secret_token() -> str:
+    """Return a new random secret suitable for agent and enrollment tokens."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_token(token: str) -> str:
+    """Hash a high-entropy secret token for storage and lookup.
+
+    Tokens are 256-bit random values, so a fast unsalted hash is enough: it lets the
+    backend look a token up by its hash without ever storing the clear value.
+    """
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()

@@ -1,81 +1,77 @@
-"""Agent service for dispatching WOL commands to agents."""
+"""Agent service: high-level commands sent to agents over their live connection."""
+
+from __future__ import annotations
 
 import logging
-
-import httpx
+from concurrent.futures import TimeoutError as FutureTimeoutError
+from typing import Any
 
 from powerbeacon.models.agents import Agent
+from powerbeacon.services.agent_hub import (
+    AgentRequestError,
+    AgentUnavailableError,
+    agent_hub,
+)
 
 logger = logging.getLogger(__name__)
+
+# Methods understood by agents.
+METHOD_POWER_EXECUTE = "power.execute"
+METHOD_REACHABILITY_PROBE = "reachability.probe"
+METHOD_NETWORK_DISCOVER = "network.discover"
 
 
 class AgentService:
     """Service for communicating with PowerBeacon agents."""
 
-    def __init__(self, timeout_sec: float = 5.0):
+    def __init__(
+        self,
+        timeout_sec: float = 10.0,
+        discovery_timeout_sec: float = 60.0,
+    ):
         self.timeout_sec = timeout_sec
+        self.discovery_timeout_sec = discovery_timeout_sec
 
-    def get_agent_url(self, agent: Agent) -> str:
-        """Build the base URL for an agent using its registered IP and port."""
-        return f"http://{agent.ip}:{agent.port}"
+    async def execute_power_action(
+        self,
+        agent: Agent,
+        plugin: str,
+        action: str,
+        config: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Run a plugin action on an agent.
 
-    def dispatch_wol(
+        Raises AgentUnavailableError, AgentRequestError or TimeoutError.
+        """
+        logger.info("Dispatching %s.%s to agent %s (%s)", plugin, action, agent.hostname, agent.id)
+        return await agent_hub.request(
+            agent.id,
+            METHOD_POWER_EXECUTE,
+            {"plugin": plugin, "action": action, "config": config},
+            timeout=self.timeout_sec,
+        )
+
+    async def dispatch_wol(
         self,
         agent: Agent,
         mac_address: str,
-        broadcast_address: str = "192.168.1.255",
+        broadcast_address: str = "255.255.255.255",
         port: int = 9,
     ) -> bool:
-        """
-        Dispatch a Wake-on-LAN command to a specific agent.
-
-        Args:
-            agent: The agent that will send the WOL packet
-            mac_address: MAC address of target device
-            broadcast_address: Broadcast address to use
-            port: UDP port for WOL packet (default: 9)
-
-        Returns:
-            True if WOL command was successfully dispatched, False otherwise
-        """
+        """Ask an agent to send a Wake-on-LAN magic packet through its `wol` plugin."""
         try:
-            payload = {
-                "mac": mac_address,
-                "broadcast": broadcast_address,
-                "port": port,
-            }
-
-            agent_url = self.get_agent_url(agent)
-            wol_endpoint = f"{agent_url}/wol"
-
-            logger.info(
-                "Dispatching WOL to agent %s (%s:%s): mac=%s broadcast=%s",
-                agent.hostname,
-                agent.ip,
-                agent.port,
-                mac_address,
-                broadcast_address,
+            await self.execute_power_action(
+                agent,
+                plugin="wol",
+                action="power_on",
+                config={"mac": mac_address, "broadcast": broadcast_address, "port": port},
             )
-
-            headers = {
-                "Authorization": f"Bearer {agent.token}",
-                "Content-Type": "application/json",
-            }
-
-            with httpx.Client(timeout=self.timeout_sec) as client:
-                response = client.post(wol_endpoint, json=payload, headers=headers)
-                response.raise_for_status()
-
-            logger.info(
-                "Successfully dispatched WOL command to agent %s for MAC %s",
-                agent.hostname,
-                mac_address,
-            )
-            return True
-
-        except httpx.HTTPError:
-            logger.exception("HTTP error dispatching WOL to agent %s", agent.hostname)
+        except AgentUnavailableError:
+            raise
+        except (AgentRequestError, TimeoutError) as exc:
+            logger.warning("WOL dispatch through agent %s failed: %s", agent.hostname, exc)
             return False
+        return True
 
     def probe_device(
         self,
@@ -83,95 +79,33 @@ class AgentService:
         mac_address: str,
         ip_address: str | None = None,
     ) -> dict:
-        """Ask an agent to probe whether a device is reachable."""
+        """Ask an agent whether a device is reachable. Blocking: call from a worker thread."""
+        params: dict[str, str] = {"mac": mac_address}
+        if ip_address:
+            params["ip"] = ip_address
         try:
-            payload: dict[str, str] = {"mac": mac_address}
-            if ip_address:
-                payload["ip"] = ip_address
-
-            agent_url = self.get_agent_url(agent)
-            probe_endpoint = f"{agent_url}/reachability"
-
-            logger.info(
-                "Probing device reachability through agent %s (%s:%s): mac=%s ip=%s",
-                agent.hostname,
-                agent.ip,
-                agent.port,
-                mac_address,
-                ip_address or "<unknown>",
+            return agent_hub.request_from_thread(
+                agent.id, METHOD_REACHABILITY_PROBE, params, timeout=self.timeout_sec
             )
-
-            headers = {
-                "Authorization": f"Bearer {agent.token}",
-                "Content-Type": "application/json",
-            }
-
-            with httpx.Client(timeout=self.timeout_sec) as client:
-                response = client.post(probe_endpoint, json=payload, headers=headers)
-                response.raise_for_status()
-                return response.json()
-
-        except httpx.HTTPError as e:
-            logger.exception("HTTP error probing device through agent %s", agent.hostname)
-            return {"online": False, "message": str(e)}
-        except Exception as e:
-            logger.exception("Failed to probe device reachability")
+        except (AgentUnavailableError, AgentRequestError, TimeoutError, FutureTimeoutError) as e:
+            logger.info("Reachability probe through agent %s failed: %s", agent.hostname, e)
             return {"online": False, "message": str(e)}
 
-    def discover_network(self, agent: Agent) -> dict:
-        """Ask an online agent to discover devices on its local network."""
+    async def discover_network(self, agent: Agent) -> dict:
+        """Ask an agent to list the devices it can see on its local network."""
         try:
-            agent_url = self.get_agent_url(agent)
-            discovery_endpoint = f"{agent_url}/discover"
-
-            logger.info(
-                "Requesting network discovery from agent %s (%s:%s)",
-                agent.hostname,
-                agent.ip,
-                agent.port,
+            payload = await agent_hub.request(
+                agent.id, METHOD_NETWORK_DISCOVER, {}, timeout=self.discovery_timeout_sec
             )
-
-            headers = {
-                "Authorization": f"Bearer {agent.token}",
-                "Content-Type": "application/json",
-            }
-
-            with httpx.Client(timeout=self.timeout_sec) as client:
-                response = client.post(discovery_endpoint, headers=headers)
-                response.raise_for_status()
-                payload = response.json()
-                devices = payload.get("devices", [])
-                logger.info(
-                    "Agent %s reported %d discovered device(s)",
-                    agent.hostname,
-                    len(devices),
-                )
-                return payload
-
-        except httpx.HTTPError as e:
-            logger.exception("HTTP error discovering network through agent %s", agent.hostname)
+        except (AgentUnavailableError, AgentRequestError, TimeoutError) as e:
+            logger.warning("Network discovery through agent %s failed: %s", agent.hostname, e)
             return {"devices": [], "message": str(e)}
-        except Exception as e:
-            logger.exception("Failed to discover network through agent %s", agent.hostname)
-            return {"devices": [], "message": str(e)}
-
-    def check_agent_health(self, agent: Agent) -> dict:
-        """Check health of a specific agent."""
-        try:
-            health_endpoint = f"{self.get_agent_url(agent)}/health"
-
-            with httpx.Client(timeout=self.timeout_sec) as client:
-                response = client.get(health_endpoint)
-                response.raise_for_status()
-                return response.json()
-
-        except httpx.HTTPError as e:
-            logger.error("HTTP error checking agent health: %s", str(e))
-            return {"status": "error", "message": str(e)}
-        except Exception as e:
-            logger.error("Failed to check agent health: %s", str(e))
-            return {"status": "error", "message": str(e)}
+        logger.info(
+            "Agent %s reported %d discovered device(s)",
+            agent.hostname,
+            len(payload.get("devices") or []),
+        )
+        return payload
 
 
-# Global agent service instance
 agent_service = AgentService()

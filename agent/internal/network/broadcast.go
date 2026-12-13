@@ -8,10 +8,10 @@ import (
 
 // InterfaceInfo contains information about a network interface
 type InterfaceInfo struct {
-	Name      string
-	IPAddress string
-	Netmask   string
-	Broadcast string
+	Name      string `json:"name"`
+	IPAddress string `json:"ip"`
+	Netmask   string `json:"netmask"`
+	Broadcast string `json:"broadcast"`
 }
 
 // GetNetworkInterfaces returns information about all active network interfaces

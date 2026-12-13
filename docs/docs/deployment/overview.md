@@ -66,7 +66,7 @@ Minimum production security posture:
 2. Restrict CORS origins to known frontend URLs.
 3. Use HTTPS for user-facing routes and any remote agent-to-backend traffic.
 4. Protect PostgreSQL network exposure (private network, firewall rules).
-5. Monitor agent registration and heartbeat status for unexpected changes.
+5. Watch for unexpected agent enrollments and disconnections; create enrollment tokens only when installing an agent.
 
 ## Rollout Checklist
 
@@ -82,7 +82,7 @@ Minimum production security posture:
 
 - Scale horizontally by adding agents close to each subnet.
 - Associate important devices with multiple agents for better wake success.
-- Keep backend and database resources sized for expected API and heartbeat load.
+- Keep backend and database resources sized for expected API load and the number of connected agents.
 - Segment by clusters to keep operational boundaries clear.
 
 ## Next Steps

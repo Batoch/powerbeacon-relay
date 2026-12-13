@@ -216,7 +216,7 @@ async def wake_device(
             detail="Device has no associated agents. Associate at least one agent before sending a wake request.",
         )
 
-    result = wake_service.dispatch_device_wake(device)
+    result = await wake_service.dispatch_device_wake(device)
     if not result.successful_agents:
         offline_suffix = ""
         if result.offline_agents:

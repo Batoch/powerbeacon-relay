@@ -5,6 +5,25 @@ All notable changes to the PowerBeacon Agent will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - Unreleased
+
+### Changed
+- The agent no longer listens on a port. It keeps an outbound WebSocket to the
+  backend (`/api/agents/ws`) and serves requests on it, with heartbeats and
+  reconnection with exponential backoff.
+- Power actions go through plugins (`internal/plugin`); Wake-on-LAN is the
+  `wol` plugin. Plugins are announced to the backend with their actions and
+  a JSON Schema of their config.
+
+### Added
+- One-time token enrollment (`-enroll-token`, `-enroll-only`) and a state
+  file for credentials (`-state-file`).
+- Exit status 2 when the backend rejects the credentials.
+
+### Removed
+- HTTP API (`/wol`, `/health`, `/info`), registration by hostname and the
+  `-port`, `-bind` and `-advertise-ip` options (still accepted, ignored).
+
 ## [1.0.0] - 2024-03-07
 
 ### Added
@@ -89,5 +108,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **1.0.0** (2024-03-07) - Initial release
 
-[1.0.0]: https://github.com/kotsios/powerbeacon/releases/tag/v1.0.0
-[Unreleased]: https://github.com/kotsios/powerbeacon/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/kotsiossp97/powerbeacon/releases/tag/v1.0.0
+[Unreleased]: https://github.com/Batoch/powerbeacon-relay/compare/v2.0.0...HEAD

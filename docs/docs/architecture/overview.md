@@ -22,13 +22,13 @@ graph TD
     Frontend["React Frontend<br/>Port 3000/5173<br/>React 19 + Vite + TypeScript"]
     Backend["FastAPI Backend<br/>Port 8000<br/>Python 3.13"]
     Database[("PostgreSQL 16<br/>SQLModel ORM")]
-    Agent["🔌 Agent<br/>Port 18080<br/>Go 1.26"]  
+    Agent["🔌 Agent<br/>outbound WebSocket<br/>Go 1.26"]  
     Devices["🖥️ Target Devices<br/>on LAN"]
     
     User <-->|REST/JSON<br/>Bearer JWT| Frontend
     Frontend <-->|REST/JSON<br/>Bearer JWT| Backend
     Backend <-->|SQL| Database
-    Backend <-->|HTTP Bearer Token<br/>POST /wol| Agent
+    Agent -->|WebSocket opened by the agent<br/>Bearer agent token| Backend
     Agent <-->|UDP Broadcast<br/>Port 9| Devices
     
     style User fill:#6366f1,stroke:#4f46e5,color:#fff
@@ -45,7 +45,7 @@ graph TD
 | --- | --- | --- |
 | Backend | Python 3.13, FastAPI | API, auth, device/agent lifecycle, WOL dispatch coordination |
 | Frontend | TypeScript, React 19, Vite 7 | Dashboard, device/agent management, wake actions |
-| Agent | Go 1.26 | LAN-side WOL packet sender; registers and heartbeats with backend |
+| Agent | Go 1.26 | LAN-side relay; connects out to the backend over WebSocket and runs power plugins (WOL) |
 | Database | PostgreSQL 16 | Persistent state: users, devices, agents, config |
 
 ## Request Flow: Wake a Device
@@ -160,14 +160,14 @@ Each service runs as a native process. PostgreSQL is run locally or in a single 
 ## Security Model
 
 !!! note "Authentication & Authorization"
-    - All `/api/*` endpoints require a valid JWT except `/api/auth/login`, `/api/setup/*`, and `/api/agents/register`.
+    - All `/api/*` endpoints require a valid JWT except `/api/auth/login`, `/api/setup/*`, `/api/agents/enroll` (one-time enrollment token) and `/api/agents/ws` (agent token).
     - JWT tokens are signed with HS256 using `JWT_SECRET` (must be changed in production).
     - Tokens include `sub` (user ID) and `exp` (expiration timestamp).
     - Token lifetime: 24 hours (configurable via `JWT_EXPIRATION_HOURS`).
 
 !!! warning "Agent Authorization"
     - Each agent receives a **unique bearer token** at registration time.
-    - Agents authenticate heartbeats: `POST /api/agents/heartbeat` with `Authorization: Bearer {token}`.
+    - Agents authenticate their WebSocket (`/api/agents/ws`) with `Authorization: Bearer {token}`; the backend stores only token hashes.
     - Backend authenticates WOL dispatch to agents using the same token.
     - Token compromise on one agent does **not** affect other agents.
 

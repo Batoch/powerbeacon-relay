@@ -1,166 +1,208 @@
+// Command powerbeacon-agent is the PowerBeacon relay.
+//
+// It runs on a machine inside the network whose devices it powers on, and only
+// ever opens outbound connections: it enrolls once with a one-time token, then
+// keeps a WebSocket open to the backend and executes the backend's requests
+// with its plugins. No inbound port is needed.
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
-	"net"
-	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
+	"runtime"
 	"syscall"
 	"time"
 
-	"github.com/gorilla/mux"
-	"github.com/kotsios/powerbeacon-agent/internal/api"
-	"github.com/kotsios/powerbeacon-agent/internal/client"
-	"github.com/kotsios/powerbeacon-agent/internal/network"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/agent"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/client"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/network"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugins/wolplugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/state"
 )
 
-const (
-	// Version is the agent version
-	Version = "1.0.7"
-	// DefaultBackendURL is the default backend URL
-	DefaultBackendURL = "http://localhost:8000"
-	// DefaultPort is the default agent API port
-	DefaultPort = "18080"
-	// DefaultBindAddr is the default bind address so the backend can reach the agent.
-	DefaultBindAddr = "0.0.0.0"
-)
+// Version is the agent version (overridden at build time with -ldflags -X).
+var Version = "2.0.0"
+
+// exitNotEnrolled tells the service manager not to restart the agent in a loop:
+// it needs a (new) enrollment token before it can work again.
+const exitNotEnrolled = 2
 
 var (
-	backendURL  = flag.String("backend", getEnv("BACKEND_URL", DefaultBackendURL), "Backend URL")
-	port        = flag.String("port", getEnv("AGENT_PORT", DefaultPort), "Agent API port")
-	bindAddr    = flag.String("bind", getEnv("AGENT_BIND", DefaultBindAddr), "Bind address")
-	advertiseIP = flag.String("advertise-ip", getEnv("AGENT_ADVERTISE_IP", ""), "Explicit IP address to register with the backend")
-	version     = flag.Bool("version", false, "Print version and exit")
+	backendURL  = flag.String("backend", getEnv("BACKEND_URL", ""), "Backend URL, e.g. https://powerbeacon.example.com")
+	enrollToken = flag.String("enroll-token", getEnv("AGENT_ENROLLMENT_TOKEN", ""), "One-time enrollment token (only needed to enroll or re-enroll)")
+	stateFile   = flag.String("state-file", getEnv("AGENT_STATE_FILE", state.DefaultPath()), "File holding the agent credentials")
+	enrollOnly  = flag.Bool("enroll-only", false, "Enroll with -enroll-token, save the credentials and exit (used by installers)")
+	showVersion = flag.Bool("version", false, "Print version and exit")
+
+	// Accepted so existing service definitions keep parsing; the agent no longer listens.
+	_ = flag.String("port", "", "Deprecated: ignored, the agent no longer listens on a port")
+	_ = flag.String("bind", "", "Deprecated: ignored")
+	_ = flag.String("advertise-ip", "", "Deprecated: ignored")
 )
 
 func main() {
 	flag.Parse()
-
-	// Print version and exit
-	if *version {
+	if *showVersion {
 		fmt.Printf("PowerBeacon Agent v%s\n", Version)
-		os.Exit(0)
+		return
 	}
-
 	log.Printf("PowerBeacon Agent v%s starting...", Version)
-	if *advertiseIP != "" {
-		if net.ParseIP(*advertiseIP) == nil {
-			log.Fatalf("Invalid advertise IP %q", *advertiseIP)
-		}
-		log.Printf("Using configured advertise IP: %s", *advertiseIP)
-	}
 
-	// Display network information
-	if err := displayNetworkInfo(); err != nil {
-		log.Printf("Warning: could not display network info: %v", err)
+	if *backendURL == "" {
+		log.Fatal("The backend URL is required (-backend or BACKEND_URL)")
 	}
-
-	// Parse listen port as integer for registration
-	listenPort, err := strconv.Atoi(*port)
+	backend, err := client.NormalizeBackendURL(*backendURL)
 	if err != nil {
-		log.Fatalf("Invalid port value %q: %v", *port, err)
+		log.Fatal(err)
 	}
 
-	// Create backend client
-	backendClient := client.NewBackendClient(*backendURL, listenPort, Version, *advertiseIP)
+	plugins := plugin.NewRegistry()
+	mustRegister(plugins, wolplugin.New())
+	for _, info := range plugins.List() {
+		log.Printf("Plugin %s v%s: %v", info.Name, info.Version, info.Actions)
+	}
 
-	// Create stop channel for graceful shutdown
-	stopCh := make(chan struct{})
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	// Register with backend (with retry)
-	log.Printf("Registering with backend: %s", *backendURL)
-	go func() {
-		if err := backendClient.StartWithRetry(stopCh); err != nil {
-			log.Printf("Registration failed: %v", err)
+	creds, err := loadOrEnroll(ctx, backend)
+	if err != nil {
+		if ctx.Err() != nil {
 			return
 		}
-
-		// Start heartbeat loop after successful registration
-		backendClient.StartHeartbeat(stopCh)
-	}()
-
-	// Create HTTP server
-	router := mux.NewRouter()
-
-	// Create WOL handler with live token authentication state.
-	wolHandler := api.NewWOLHandler(backendClient.GetToken, Version)
-	reachabilityHandler := api.NewReachabilityHandler(backendClient.GetToken)
-	networkDiscoveryHandler := api.NewNetworkDiscoveryHandler(backendClient.GetToken)
-
-	// Register routes
-	router.HandleFunc("/wol", wolHandler.HandleWOL).Methods("POST")
-	router.HandleFunc("/reachability", reachabilityHandler.HandleReachability).Methods("POST")
-	router.HandleFunc("/discover", networkDiscoveryHandler.HandleNetworkDiscovery).Methods("POST")
-	router.HandleFunc("/health", wolHandler.HandleHealth).Methods("GET")
-	router.HandleFunc("/info", wolHandler.HandleInfo).Methods("GET")
-
-	// Add middleware
-	router.Use(api.LoggingMiddleware)
-	router.Use(api.CORSMiddleware)
-
-	// Create HTTP server
-	addr := fmt.Sprintf("%s:%s", *bindAddr, *port)
-	srv := &http.Server{
-		Addr:         addr,
-		Handler:      router,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		log.Printf("Cannot start: %v", err)
+		os.Exit(exitNotEnrolled)
+	}
+	if *enrollOnly {
+		log.Printf("Agent %s is enrolled", creds.AgentID)
+		return
 	}
 
-	// Start HTTP server in goroutine
-	go func() {
-		log.Printf("Starting HTTP API server on %s", addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Failed to start HTTP server: %v", err)
-		}
-	}()
-
-	log.Printf("PowerBeacon Agent is running")
-	log.Printf("  Backend: %s", *backendURL)
-	log.Printf("  API: http://%s", addr)
-
-	// Wait for shutdown signal
-	<-sigCh
-	log.Println("Shutdown signal received")
-
-	// Stop background tasks
-	close(stopCh)
-
-	// Gracefully shutdown HTTP server
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := srv.Shutdown(ctx); err != nil {
-		log.Printf("HTTP server shutdown error: %v", err)
+	dispatcher := agent.NewDispatcher(plugins)
+	err = client.Run(ctx, client.Config{
+		BackendURL: backend,
+		Token:      creds.Token,
+		Hello: func() client.Hello {
+			return client.Hello{
+				Hostname:   hostname(),
+				OS:         runtime.GOOS,
+				Version:    Version,
+				Plugins:    plugins.List(),
+				Interfaces: interfaces(),
+			}
+		},
+		Handler: dispatcher.Handle,
+	})
+	if errors.Is(err, client.ErrUnauthorized) {
+		log.Printf("The backend rejected this agent's credentials (agent deleted or re-enrolled). " +
+			"Create an enrollment token in the web UI and restart the agent with -enroll-token.")
+		os.Exit(exitNotEnrolled)
 	}
-
 	log.Println("PowerBeacon Agent stopped")
 }
 
-// displayNetworkInfo displays information about network interfaces
-func displayNetworkInfo() error {
-	interfaces, err := network.GetNetworkInterfaces()
+// loadOrEnroll returns the stored credentials, enrolling first when a new
+// enrollment token is configured (fresh install or re-enrollment).
+func loadOrEnroll(ctx context.Context, backend string) (state.State, error) {
+	saved, err := state.Load(*stateFile)
+	if err != nil && !errors.Is(err, state.ErrNotFound) {
+		return saved, err
+	}
+	haveState := err == nil
+
+	if *enrollOnly && *enrollToken == "" {
+		return saved, errors.New("-enroll-only needs -enroll-token")
+	}
+	tokenIsNew := *enrollToken != "" &&
+		(!haveState || saved.EnrollmentTokenSHA256 != state.HashEnrollmentToken(*enrollToken))
+	if !tokenIsNew {
+		if !haveState {
+			return saved, fmt.Errorf("agent is not enrolled: create an enrollment token in the web UI and pass it with -enroll-token")
+		}
+		if saved.BackendURL != "" && saved.BackendURL != backend {
+			log.Printf("Warning: credentials in %s were issued by %s, not %s", *stateFile, saved.BackendURL, backend)
+		}
+		log.Printf("Using credentials of agent %s from %s", saved.AgentID, *stateFile)
+		return saved, nil
+	}
+
+	creds, err := enrollWithRetry(ctx, backend)
 	if err != nil {
-		return err
+		if haveState && !*enrollOnly && errors.Is(err, client.ErrUnauthorized) {
+			log.Printf("Enrollment token rejected (%v); keeping the existing credentials", err)
+			return saved, nil
+		}
+		return saved, err
 	}
-
-	log.Println("Network Interfaces:")
-	for _, iface := range interfaces {
-		log.Printf("  %s: %s (Broadcast: %s)", iface.Name, iface.IPAddress, iface.Broadcast)
+	enrolled := state.State{
+		AgentID:               creds.AgentID,
+		Token:                 creds.Token,
+		BackendURL:            backend,
+		EnrollmentTokenSHA256: state.HashEnrollmentToken(*enrollToken),
 	}
-
-	return nil
+	if err := state.Save(*stateFile, enrolled); err != nil {
+		return enrolled, fmt.Errorf("enrolled as agent %s but could not save credentials: %w", creds.AgentID, err)
+	}
+	log.Printf("Enrolled as agent %s; credentials saved to %s", creds.AgentID, *stateFile)
+	return enrolled, nil
 }
 
-// getEnv gets an environment variable with a default value
+func enrollWithRetry(ctx context.Context, backend string) (client.Credentials, error) {
+	req := client.EnrollRequest{
+		EnrollmentToken: *enrollToken,
+		Hostname:        hostname(),
+		OS:              runtime.GOOS,
+		Version:         Version,
+	}
+	backoff := 2 * time.Second
+	for attempt := 1; ; attempt++ {
+		creds, err := client.Enroll(ctx, nil, backend, req)
+		if err == nil || errors.Is(err, client.ErrUnauthorized) {
+			return creds, err
+		}
+		// An installer wants a quick, clear failure rather than endless retries.
+		if *enrollOnly && attempt >= 3 {
+			return creds, err
+		}
+		log.Printf("Enrollment failed: %v. Retrying in %v", err, backoff)
+		select {
+		case <-ctx.Done():
+			return creds, ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, time.Minute)
+	}
+}
+
+func mustRegister(r *plugin.Registry, p plugin.Plugin) {
+	if err := r.Register(p); err != nil {
+		log.Fatalf("register plugin: %v", err)
+	}
+}
+
+func hostname() string {
+	name, err := network.GetHostname()
+	if err != nil || name == "" {
+		return "unknown"
+	}
+	return name
+}
+
+func interfaces() []network.InterfaceInfo {
+	list, err := network.GetNetworkInterfaces()
+	if err != nil {
+		log.Printf("Warning: could not list network interfaces: %v", err)
+		return nil
+	}
+	return list
+}
+
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value

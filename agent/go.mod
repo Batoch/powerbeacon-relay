@@ -1,5 +1,5 @@
-module github.com/kotsios/powerbeacon-agent
+module github.com/Batoch/powerbeacon-relay/agent
 
 go 1.26
 
-require github.com/gorilla/mux v1.8.1
+require github.com/gorilla/websocket v1.5.3
