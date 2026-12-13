@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/kotsios/powerbeacon-agent/internal/plugin"
-	"github.com/kotsios/powerbeacon-agent/internal/wol"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/wol"
 )
 
 const (

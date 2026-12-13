@@ -120,8 +120,8 @@ Follow the path below if you are new to the project:
 
 ## Project Links
 
-- Repository: [kotsiossp97/powerbeacon](https://github.com/kotsiossp97/powerbeacon)
-- Issue tracker: [Open an issue](https://github.com/kotsiossp97/powerbeacon/issues)
+- Repository: [Batoch/powerbeacon-relay](https://github.com/Batoch/powerbeacon-relay) (fork of [kotsiossp97/powerbeacon](https://github.com/kotsiossp97/powerbeacon))
+- Issue tracker: [Open an issue](https://github.com/Batoch/powerbeacon-relay/issues)
 
 ---
 

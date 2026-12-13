@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 from powerbeacon.core import settings
 
-GITHUB_REPO = "kotsiossp97/powerbeacon"
+GITHUB_REPO = "Batoch/powerbeacon-relay"
 GITHUB_API_BASE = "https://api.github.com"
 REPO_URL = f"https://github.com/{GITHUB_REPO}"
 METADATA_CACHE_TTL = timedelta(hours=6)

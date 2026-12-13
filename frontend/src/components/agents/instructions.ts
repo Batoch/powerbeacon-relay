@@ -50,7 +50,7 @@ const getDockerCommand = (token?: string) => {
     `  -e BACKEND_URL=${backendUrl} \\`,
     `  -e AGENT_ENROLLMENT_TOKEN=${token || TOKEN_PLACEHOLDER} \\`,
     "  -v powerbeacon-agent:/var/lib/powerbeacon-agent \\",
-    "  <your-agent-image>",
+    "  ghcr.io/batoch/powerbeacon-relay-agent:latest",
   ].join("\n");
 };
 

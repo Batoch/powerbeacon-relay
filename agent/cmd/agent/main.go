@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kotsios/powerbeacon-agent/internal/agent"
-	"github.com/kotsios/powerbeacon-agent/internal/client"
-	"github.com/kotsios/powerbeacon-agent/internal/network"
-	"github.com/kotsios/powerbeacon-agent/internal/plugin"
-	"github.com/kotsios/powerbeacon-agent/internal/plugins/wolplugin"
-	"github.com/kotsios/powerbeacon-agent/internal/state"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/agent"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/client"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/network"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugins/wolplugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/state"
 )
 
 // Version is the agent version (overridden at build time with -ldflags -X).

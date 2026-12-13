@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/kotsios/powerbeacon-agent/internal/plugin"
-	"github.com/kotsios/powerbeacon-agent/internal/plugins/wolplugin"
-	"github.com/kotsios/powerbeacon-agent/internal/reachability"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugins/wolplugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/reachability"
 )
 
 func newTestDispatcher(t *testing.T, sent *[]string) *Dispatcher {

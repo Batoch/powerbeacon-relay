@@ -108,5 +108,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **1.0.0** (2024-03-07) - Initial release
 
-[1.0.0]: https://github.com/kotsios/powerbeacon/releases/tag/v1.0.0
-[Unreleased]: https://github.com/kotsios/powerbeacon/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/kotsiossp97/powerbeacon/releases/tag/v1.0.0
+[Unreleased]: https://github.com/Batoch/powerbeacon-relay/compare/v2.0.0...HEAD

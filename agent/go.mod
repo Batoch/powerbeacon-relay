@@ -1,4 +1,4 @@
-module github.com/kotsios/powerbeacon-agent
+module github.com/Batoch/powerbeacon-relay/agent
 
 go 1.26
 

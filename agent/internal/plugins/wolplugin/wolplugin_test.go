@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/kotsios/powerbeacon-agent/internal/plugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugin"
 )
 
 func TestParseConfigAppliesDefaults(t *testing.T) {

@@ -212,7 +212,7 @@ The 1.x flags `-port`, `-bind` and `-advertise-ip` are accepted and ignored.
       -e BACKEND_URL=https://<backend> \
       -e AGENT_ENROLLMENT_TOKEN=<token> \
       -v powerbeacon-agent:/var/lib/powerbeacon-agent \
-      <agent-image>
+      ghcr.io/batoch/powerbeacon-relay-agent:latest
     ```
 
     Host networking is required for broadcasts. The volume keeps the credentials across container recreation.

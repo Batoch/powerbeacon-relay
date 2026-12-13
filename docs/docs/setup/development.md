@@ -31,7 +31,7 @@ flowchart LR
 ## 1. Clone and Configure
 
 ```bash linenums="1"
-git clone https://github.com/kotsiossp97/powerbeacon.git
+git clone https://github.com/Batoch/powerbeacon-relay.git
 cd powerbeacon
 ```
 

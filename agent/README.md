@@ -54,7 +54,7 @@ docker run -d --name powerbeacon-agent --restart unless-stopped \
   -e BACKEND_URL=https://<backend> \
   -e AGENT_ENROLLMENT_TOKEN=<token> \
   -v powerbeacon-agent:/var/lib/powerbeacon-agent \
-  <agent-image>
+  ghcr.io/batoch/powerbeacon-relay-agent:latest
 ```
 
 Host networking is required for broadcasts to reach the LAN; Docker Desktop (Windows/macOS) cannot broadcast onto the physical network.

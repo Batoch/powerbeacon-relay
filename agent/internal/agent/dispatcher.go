@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/kotsios/powerbeacon-agent/internal/plugin"
-	"github.com/kotsios/powerbeacon-agent/internal/reachability"
-	"github.com/kotsios/powerbeacon-agent/internal/wol"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/reachability"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/wol"
 )
 
 // Methods the backend can call.

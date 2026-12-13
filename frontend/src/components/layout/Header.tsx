@@ -193,7 +193,7 @@ export const Header = () => {
                     <Button variant="outline" className="w-full" asChild>
                       <a
                         className="gap-2"
-                        href="https://kotsiossp97.github.io/powerbeacon"
+                        href="https://batoch.github.io/powerbeacon-relay"
                         target="_blank"
                         rel="noopener noreferrer"
                       >
