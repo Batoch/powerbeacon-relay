@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
 from typing import Any
 
-from powerbeacon.core.credentials import decrypt_secrets
+from powerbeacon.core.credentials import CredentialsUnreadableError, decrypt_secrets
 from powerbeacon.models.agents import Agent
 from powerbeacon.models.clusters import Cluster
 from powerbeacon.models.devices import DEFAULT_POWER_PLUGIN, Device, PowerAction
@@ -18,6 +19,10 @@ logger = logging.getLogger(__name__)
 
 # BMCs can take several seconds per Redfish call; Wake-on-LAN is immediate.
 PLUGIN_ACTION_TIMEOUT_SEC = 45.0
+# The poller checks devices one after another: do not let one BMC hold it up.
+POWER_STATE_POLL_TIMEOUT_SEC = 20.0
+# Redfish power state that counts as online.
+POWER_STATE_ON = "On"
 
 
 class PowerActionNotSupportedError(Exception):
@@ -63,6 +68,11 @@ def _advertised_actions(agent: Agent, plugin: str) -> list[str] | None:
     return None
 
 
+def is_powered_on(status_result: dict[str, Any] | None) -> bool:
+    """Read a plugin's status result: online when the power state is "On"."""
+    return bool(status_result) and status_result.get("power_state") == POWER_STATE_ON
+
+
 class PowerService:
     @staticmethod
     def get_broadcast_address(device: Device) -> str:
@@ -102,6 +112,8 @@ class PowerService:
                     "Wake-on-LAN can only power a device on. "
                     "Configure another power method (e.g. Redfish) for other actions."
                 )
+            if not device.mac_address:
+                raise PowerActionNotSupportedError("Wake-on-LAN needs the device's MAC address.")
             return await self._wake_on_lan(device)
 
         agents = self.capable_agents(device, action)
@@ -190,6 +202,50 @@ class PowerService:
 
         await asyncio.gather(*(wake_through(agent) for agent in device.agents))
         return result
+
+    def read_power_state_from_thread(self, device: Device) -> bool | None:
+        """Whether the device is powered on, according to its power plugin.
+
+        Blocking: for worker threads. Asks the capable agents one after another
+        and returns None when none of them could tell.
+        """
+        plugin = device.power_plugin or DEFAULT_POWER_PLUGIN
+        if plugin == DEFAULT_POWER_PLUGIN:
+            return None
+        try:
+            secrets = decrypt_secrets(device.power_secrets_encrypted)
+        except CredentialsUnreadableError as exc:
+            logger.warning("Power state of %s: %s", device.name, exc)
+            return None
+        config = {**(device.power_config or {}), **secrets}
+        for agent in sorted(
+            self.capable_agents(device, PowerAction.STATUS), key=lambda a: a.hostname.lower()
+        ):
+            if not agent_hub.is_connected(agent.id):
+                continue
+            try:
+                result = agent_service.execute_power_action_from_thread(
+                    agent,
+                    plugin,
+                    PowerAction.STATUS.value,
+                    config,
+                    timeout=POWER_STATE_POLL_TIMEOUT_SEC,
+                )
+            except (
+                AgentUnavailableError,
+                AgentRequestError,
+                TimeoutError,
+                FutureTimeoutError,
+            ) as exc:
+                logger.info(
+                    "Power state of %s through agent %s failed: %s",
+                    device.name,
+                    agent.hostname,
+                    exc,
+                )
+                continue
+            return is_powered_on(result)
+        return None
 
     async def dispatch_device_wake(self, device: Device) -> DevicePowerResult:
         """Power a device on with whatever power method it uses."""

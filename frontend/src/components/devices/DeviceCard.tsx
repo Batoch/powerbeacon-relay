@@ -72,6 +72,16 @@ export const DeviceCard = ({
   const [isWaking, setIsWaking] = useState(false);
   const [runningAction, setRunningAction] = useState<PowerAction | null>(null);
   const [confirmAction, setConfirmAction] = useState<PowerAction | null>(null);
+  // Power state just read with "Check power state", shown on the badge until
+  // the device list is reloaded with a newer check.
+  const [freshState, setFreshState] = useState<{
+    basedOn?: string;
+    online: boolean;
+  } | null>(null);
+  const displayedDevice =
+    freshState && freshState.basedOn === device.last_reachability_check_at
+      ? { ...device, is_online: freshState.online }
+      : device;
 
   const canManageDevice =
     hasPermission("manage_devices") || device.owner_id === user?.id;
@@ -107,6 +117,12 @@ export const DeviceCard = ({
       const response = await deviceApi.power(device.id, action);
       const { result } = response.data;
       if (action === "status") {
+        if (device.online_check === "power_state") {
+          setFreshState({
+            basedOn: device.last_reachability_check_at,
+            online: result?.power_state === "On",
+          });
+        }
         const state = result?.power_state ?? "unknown";
         const health = result?.health ? `, health ${result.health}` : "";
         toast.info(`${device.name}: power ${state}${health}`);
@@ -138,6 +154,7 @@ export const DeviceCard = ({
   };
 
   const handleCopyMac = () => {
+    if (!device.mac_address) return;
     navigator.clipboard.writeText(device.mac_address);
     toast.success("MAC address copied to clipboard");
   };
@@ -173,10 +190,12 @@ export const DeviceCard = ({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem onClick={handleCopyMac}>
-                <Copy className="mr-2 h-4 w-4" />
-                Copy MAC Address
-              </DropdownMenuItem>
+              {device.mac_address && (
+                <DropdownMenuItem onClick={handleCopyMac}>
+                  <Copy className="mr-2 h-4 w-4" />
+                  Copy MAC Address
+                </DropdownMenuItem>
+              )}
 
               {!usesWakeOnLan && (
                 <>
@@ -264,7 +283,7 @@ export const DeviceCard = ({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <OnlinePill device={device} />
+          <OnlinePill device={displayedDevice} />
           <OnlinePill
             device={{ is_online: device.is_active }}
             textTrue="Active"
@@ -286,12 +305,14 @@ export const DeviceCard = ({
         </div>
 
         <div className="space-y-2 text-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-muted-foreground">MAC Address</span>
-            <span className="text-foreground font-mono">
-              {device.mac_address}
-            </span>
-          </div>
+          {device.mac_address && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">MAC Address</span>
+              <span className="text-foreground font-mono">
+                {device.mac_address}
+              </span>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">Owner</span>
             <span className="text-foreground">

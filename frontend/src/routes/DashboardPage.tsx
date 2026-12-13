@@ -87,7 +87,7 @@ const DashboardPage = () => {
       const matchesSearch =
         device.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         device.ip_address?.includes(searchQuery) ||
-        device.mac_address.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        device.mac_address?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         device.tags.some((tag) =>
           tag.toLowerCase().includes(searchQuery.toLowerCase()),
         );

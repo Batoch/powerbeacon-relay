@@ -75,14 +75,36 @@ class AgentService:
             return False
         return True
 
+    def execute_power_action_from_thread(
+        self,
+        agent: Agent,
+        plugin: str,
+        action: str,
+        config: dict[str, Any],
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        """Blocking execute_power_action for worker threads (e.g. the reachability poller).
+
+        Raises AgentUnavailableError, AgentRequestError, TimeoutError or
+        concurrent.futures.TimeoutError.
+        """
+        return agent_hub.request_from_thread(
+            agent.id,
+            METHOD_POWER_EXECUTE,
+            {"plugin": plugin, "action": action, "config": config},
+            timeout=timeout or self.timeout_sec,
+        )
+
     def probe_device(
         self,
         agent: Agent,
-        mac_address: str,
+        mac_address: str | None,
         ip_address: str | None = None,
     ) -> dict:
         """Ask an agent whether a device is reachable. Blocking: call from a worker thread."""
-        params: dict[str, str] = {"mac": mac_address}
+        params: dict[str, str] = {}
+        if mac_address:
+            params["mac"] = mac_address
         if ip_address:
             params["ip"] = ip_address
         try:

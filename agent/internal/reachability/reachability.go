@@ -14,7 +14,7 @@ import (
 )
 
 type ProbeRequest struct {
-	MAC string `json:"mac"`
+	MAC string `json:"mac,omitempty"`
 	IP  string `json:"ip,omitempty"`
 }
 
@@ -50,11 +50,13 @@ var excludedInterfacePrefixes = []string{
 	"lo",
 }
 
+// ProbeDevice pings the device. With a MAC address it also looks the device up
+// in the neighbour table, to find it after its IP address changed.
 func ProbeDevice(ctx context.Context, macAddress, ipAddress string) (ProbeResponse, error) {
 	log.Printf("Probing device with MAC: %s, IP: %s", macAddress, ipAddress)
 	macAddress = strings.TrimSpace(macAddress)
-	if macAddress == "" {
-		return ProbeResponse{}, fmt.Errorf("MAC address is required")
+	if macAddress == "" && ipAddress == "" {
+		return ProbeResponse{}, fmt.Errorf("a MAC or an IP address is required")
 	}
 
 	response := ProbeResponse{Online: false}
@@ -63,8 +65,7 @@ func ProbeDevice(ctx context.Context, macAddress, ipAddress string) (ProbeRespon
 		candidates = append(candidates, ipAddress)
 	}
 
-	if resolvedIP, err := lookupIPByMAC(ctx, macAddress); err == nil && resolvedIP != "" {
-		log.Printf("Resolved IP for MAC %s: %s", macAddress, resolvedIP)
+	if resolvedIP := resolveByMAC(ctx, macAddress); resolvedIP != "" {
 		if !containsString(candidates, resolvedIP) {
 			candidates = append(candidates, resolvedIP)
 		}
@@ -89,6 +90,20 @@ func ProbeDevice(ctx context.Context, macAddress, ipAddress string) (ProbeRespon
 	log.Printf("Device with MAC %s did not respond to ping", macAddress)
 	response.Message = "device did not respond to ping"
 	return response, nil
+}
+
+// resolveByMAC returns the device's address from the neighbour table, or ""
+// when there is no MAC to look up or no entry for it.
+func resolveByMAC(ctx context.Context, macAddress string) string {
+	if macAddress == "" {
+		return ""
+	}
+	resolvedIP, err := lookupIPByMAC(ctx, macAddress)
+	if err != nil || resolvedIP == "" {
+		return ""
+	}
+	log.Printf("Resolved IP for MAC %s: %s", macAddress, resolvedIP)
+	return resolvedIP
 }
 
 func pingHost(ctx context.Context, ipAddress string) error {

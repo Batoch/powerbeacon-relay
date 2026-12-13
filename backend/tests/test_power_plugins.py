@@ -8,6 +8,7 @@ from sqlmodel import Session
 from powerbeacon.core.db import engine
 from powerbeacon.models import Device
 from powerbeacon.services import power_service as power_service_module
+from powerbeacon.services.device_reachability_service import device_reachability_service
 from tests.helpers import WOL_PLUGIN, connected, create_device, new_agent, serve_one_request
 
 REDFISH_PLUGIN = {
@@ -216,3 +217,133 @@ def test_wake_on_lan_takes_no_secrets(client, admin_headers):
         headers=admin_headers,
     )
     assert response.status_code == 422
+
+
+def device_payload(mac: str | None, **extra) -> dict:
+    return {
+        "name": f"device-{mac or uuid.uuid4().hex[:6]}",
+        "mac_address": mac,
+        "ip_address": "10.0.0.20",
+        "os_type": "linux",
+        **extra,
+    }
+
+
+REDFISH_SETTINGS = {
+    "power_plugin": "redfish",
+    "power_config": {"host": "10.0.0.5", "username": "root"},
+    "power_secrets": {"password": "calvin"},
+}
+
+
+def test_mac_is_only_required_for_wake_on_lan(client, admin_headers):
+    response = client.post("/api/devices", json=device_payload(None), headers=admin_headers)
+    assert response.status_code == 422
+    assert "MAC" in response.json()["message"]
+
+    # Two devices without a MAC do not clash on the unique index.
+    for _ in range(2):
+        response = client.post(
+            "/api/devices", json=device_payload("", **REDFISH_SETTINGS), headers=admin_headers
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["mac_address"] is None
+    device_id = response.json()["id"]
+
+    response = client.put(
+        f"/api/devices/{device_id}", json={"power_plugin": "wol"}, headers=admin_headers
+    )
+    assert response.status_code == 422
+
+
+def test_wake_on_lan_cannot_use_the_power_state_check(client, admin_headers):
+    response = client.post(
+        "/api/devices",
+        json=device_payload("AA:BB:CC:00:01:01", online_check="power_state"),
+        headers=admin_headers,
+    )
+    assert response.status_code == 422
+
+    response = client.post(
+        "/api/devices",
+        json=device_payload("AA:BB:CC:00:01:02", online_check="power_state", **REDFISH_SETTINGS),
+        headers=admin_headers,
+    )
+    assert response.status_code == 201, response.text
+    device = response.json()
+    assert device["online_check"] == "power_state"
+
+    # Switching back to Wake-on-LAN falls back to the ping check.
+    response = client.put(
+        f"/api/devices/{device['id']}", json={"power_plugin": "wol"}, headers=admin_headers
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["online_check"] == "ping"
+
+
+def run_poll(ws, reply) -> dict:
+    """Run one reachability poll while the fake agent answers its request."""
+    thread, seen = serve_one_request(ws, reply)
+    device_reachability_service.poll_once()
+    thread.join(timeout=5)
+    return seen
+
+
+@pytest.mark.parametrize("power_state", ["On", "Off"])
+def test_poller_takes_online_status_from_the_power_state(client, admin_headers, power_state):
+    agent = new_agent(client, admin_headers, f"relay-poll-{power_state}")
+    response = client.post(
+        "/api/devices",
+        json=device_payload(
+            None, online_check="power_state", agent_ids=[agent["agent_id"]], **REDFISH_SETTINGS
+        ),
+        headers=admin_headers,
+    )
+    assert response.status_code == 201, response.text
+    device_id = response.json()["id"]
+
+    with connected(client, agent["token"], f"relay-poll-{power_state}", plugins=BOTH_PLUGINS) as ws:
+        seen = run_poll(ws, lambda _: {"ok": True, "result": {"power_state": power_state}})
+
+    assert seen["method"] == "power.execute"
+    assert seen["params"]["action"] == "status"
+    assert seen["params"]["config"]["password"] == "calvin"
+    device = stored_device(device_id)
+    assert device.is_online is (power_state == "On")
+    assert device.last_reachability_check_at is not None
+
+
+def test_status_action_refreshes_the_online_badge(client, admin_headers):
+    agent = new_agent(client, admin_headers, "relay-badge")
+    response = client.post(
+        "/api/devices",
+        json=device_payload(
+            None, online_check="power_state", agent_ids=[agent["agent_id"]], **REDFISH_SETTINGS
+        ),
+        headers=admin_headers,
+    )
+    device_id = response.json()["id"]
+    assert stored_device(device_id).is_online is False
+
+    with connected(client, agent["token"], "relay-badge", plugins=BOTH_PLUGINS) as ws:
+        thread, _ = serve_one_request(ws, lambda _: {"ok": True, "result": {"power_state": "On"}})
+        response = client.post(f"/api/devices/{device_id}/power/status", headers=admin_headers)
+        thread.join(timeout=5)
+    assert response.status_code == 200, response.text
+    assert stored_device(device_id).is_online is True
+
+
+def test_ping_check_without_mac_probes_the_ip(client, admin_headers):
+    agent = new_agent(client, admin_headers, "relay-ping-ip")
+    response = client.post(
+        "/api/devices",
+        json=device_payload(None, agent_ids=[agent["agent_id"]], **REDFISH_SETTINGS),
+        headers=admin_headers,
+    )
+    assert response.status_code == 201, response.text
+
+    with connected(client, agent["token"], "relay-ping-ip", plugins=BOTH_PLUGINS) as ws:
+        seen = run_poll(ws, lambda _: {"ok": True, "result": {"online": True}})
+
+    assert seen["method"] == "reachability.probe"
+    assert seen["params"] == {"ip": "10.0.0.20"}

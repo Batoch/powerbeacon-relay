@@ -3,25 +3,40 @@ import type { PluginField } from "@/components/devices/powerPlugins";
 import { WOL_PLUGIN } from "@/components/devices/powerPlugins";
 import type { Device, DeviceCreate, DeviceUpdate } from "@/types";
 
-export const deviceFormSchema = z.object({
-  name: z.string().min(1, "Name is required").max(50, "Name too long"),
-  mac_address: z
-    .string()
-    .min(1, "MAC address is required")
-    .regex(
-      /^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/,
-      "Invalid MAC address format",
-    ),
-  ip_address: z.string().optional(),
-  os_type: z.enum(["linux", "windows", "macos"]),
-  description: z.string().optional(),
-  tags: z.string().optional(),
-  cluster_id: z.string().optional(),
-  agent_ids: z.array(z.string()),
-  power_plugin: z.string(),
-  power_config: z.record(z.string(), z.unknown()),
-  power_secrets: z.record(z.string(), z.string()),
-});
+const MAC_PATTERN = /^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/;
+
+export const deviceFormSchema = z
+  .object({
+    name: z.string().min(1, "Name is required").max(50, "Name too long"),
+    // Required for Wake-on-LAN only (checked below).
+    mac_address: z.string(),
+    ip_address: z.string().optional(),
+    os_type: z.enum(["linux", "windows", "macos"]),
+    description: z.string().optional(),
+    tags: z.string().optional(),
+    cluster_id: z.string().optional(),
+    agent_ids: z.array(z.string()),
+    power_plugin: z.string(),
+    power_config: z.record(z.string(), z.unknown()),
+    power_secrets: z.record(z.string(), z.string()),
+    online_check: z.enum(["ping", "power_state"]),
+  })
+  .superRefine((data, ctx) => {
+    const mac = data.mac_address.trim();
+    if (!mac && data.power_plugin === WOL_PLUGIN) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["mac_address"],
+        message: "Wake-on-LAN needs the MAC address",
+      });
+    } else if (mac && !MAC_PATTERN.test(mac)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["mac_address"],
+        message: "Invalid MAC address format",
+      });
+    }
+  });
 
 export type DeviceFormData = z.infer<typeof deviceFormSchema>;
 
@@ -40,6 +55,7 @@ export const getDeviceFormDefaults = (
   power_config: { ...(device?.power_config ?? {}) },
   // Secrets are never sent back: empty means "keep the stored value".
   power_secrets: {},
+  online_check: device?.online_check || "ping",
 });
 
 /** Required plugin fields left empty, as {field key: message}. */
@@ -74,7 +90,8 @@ export const mapDeviceFormToPayload = (
 
   return {
     name: data.name,
-    mac_address: data.mac_address,
+    // null clears a MAC address that is no longer wanted.
+    mac_address: data.mac_address.trim() || null,
     ip_address: data.ip_address || undefined,
     os_type: data.os_type,
     description: data.description || undefined,
@@ -97,6 +114,7 @@ const mapPowerFields = (data: DeviceFormData) => {
   return {
     power_plugin: data.power_plugin,
     power_config: data.power_plugin === WOL_PLUGIN ? {} : config,
+    online_check: data.power_plugin === WOL_PLUGIN ? "ping" : data.online_check,
     // Omitted when nothing was typed, so the stored secrets are kept.
     ...(Object.keys(secrets).length > 0 ? { power_secrets: secrets } : {}),
   };

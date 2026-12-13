@@ -16,6 +16,7 @@ from powerbeacon.models.devices import (
     DevicePublic,
     DevicesPublic,
     DeviceUpdate,
+    OnlineCheck,
     PowerAction,
     PowerActionResult,
 )
@@ -25,6 +26,7 @@ from powerbeacon.services.power_service import (
     DevicePowerResult,
     NoCapableAgentError,
     PowerActionNotSupportedError,
+    is_powered_on,
     power_service,
 )
 
@@ -74,6 +76,19 @@ def _validate_agent_cluster_alignment(cluster_id: uuid.UUID | None, agents: list
                 "Selected agents must belong to the same cluster as the device. "
                 f"Invalid agents: {', '.join(sorted(invalid_agents))}."
             ),
+        )
+
+
+def _check_power_settings(plugin: str, mac_address: str | None, online_check: OnlineCheck) -> None:
+    if plugin == DEFAULT_POWER_PLUGIN and not mac_address:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Wake-on-LAN needs the device's MAC address.",
+        )
+    if plugin == DEFAULT_POWER_PLUGIN and online_check == OnlineCheck.POWER_STATE:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Wake-on-LAN cannot report a power state: use the ping check.",
         )
 
 
@@ -150,6 +165,8 @@ async def create_device(
     agents = _get_agents(session, device_in.agent_ids)
     _validate_agent_cluster_alignment(device_in.cluster_id, agents)
 
+    device_in.mac_address = device_in.mac_address or None
+    _check_power_settings(device_in.power_plugin, device_in.mac_address, device_in.online_check)
     _check_power_secrets(device_in.power_plugin, device_in.power_secrets)
     device_data = device_in.model_dump(exclude={"agent_ids", "power_secrets"})
     device = Device.model_validate(
@@ -194,7 +211,19 @@ async def update_device(
         device_data.pop("power_plugin", None)
     if "power_config" in device_data and device_data["power_config"] is None:
         device_data["power_config"] = {}
+    if device_data.get("online_check") is None:
+        device_data.pop("online_check", None)
+    if "mac_address" in device_data:
+        device_data["mac_address"] = device_data["mac_address"] or None
     next_plugin = device_data.get("power_plugin", device.power_plugin)
+    if next_plugin == DEFAULT_POWER_PLUGIN and "online_check" not in device_data:
+        # Wake-on-LAN cannot report a power state.
+        device_data["online_check"] = OnlineCheck.PING
+    _check_power_settings(
+        next_plugin,
+        device_data.get("mac_address", device.mac_address),
+        device_data.get("online_check", device.online_check),
+    )
     if "power_secrets" in device_data:
         secrets = device_data.pop("power_secrets") or {}
         _check_power_secrets(next_plugin, secrets)
@@ -312,6 +341,15 @@ async def run_power_action(
             raise HTTPException(status_code=403, detail="Not authorized to control this device")
 
     result = await _run_power_action(device, action)
+    if action == PowerAction.STATUS and device.online_check == OnlineCheck.POWER_STATE:
+        # A fresh power state: show it now rather than at the next poll.
+        now = datetime.now(UTC)
+        device.is_online = is_powered_on(result.result)
+        device.last_reachability_check_at = now
+        if device.is_online:
+            device.last_online_at = now
+        session.add(device)
+        session.commit()
     via = ", ".join(sorted(result.successful_agents))
     return PowerActionResult(
         message=f"'{action.value}' for '{device.name}' done through {via}.",

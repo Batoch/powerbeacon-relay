@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import JSON, Column, DateTime, Text
+from sqlalchemy import JSON, Column, DateTime, String, Text
 from sqlmodel import Field, Relationship, SQLModel
 
 from powerbeacon.models.links import DeviceAgentLink
@@ -33,6 +33,15 @@ class PowerAction(str, Enum):
     STATUS = "status"
 
 
+class OnlineCheck(str, Enum):
+    """Where the device's online/offline status comes from."""
+
+    # The agents ping the device (and find it by MAC in their neighbour table).
+    PING = "ping"
+    # The power plugin's "status" action: online when the power state is "On".
+    POWER_STATE = "power_state"
+
+
 class OSType(str, Enum):
     LINUX = "linux"
     WINDOWS = "windows"
@@ -41,7 +50,8 @@ class OSType(str, Enum):
 
 class DeviceBase(SQLModel):
     name: str
-    mac_address: str = Field(unique=True, index=True)
+    # Needed by Wake-on-LAN; optional for other power methods.
+    mac_address: str | None = Field(default=None, unique=True, index=True)
     ip_address: str | None = Field(default=None, max_length=45, index=True)
     os_type: OSType
     is_active: bool = True
@@ -63,6 +73,9 @@ class DeviceBase(SQLModel):
         default=DEFAULT_POWER_PLUGIN, max_length=64, regex=PLUGIN_NAME_PATTERN
     )
     power_config: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    online_check: OnlineCheck = Field(
+        default=OnlineCheck.PING, sa_type=String(length=16), max_length=16
+    )
 
 
 class DeviceCreate(DeviceBase):
@@ -83,6 +96,7 @@ class DeviceUpdate(SQLModel):
     agent_ids: list[uuid.UUID] | None = None
     power_plugin: str | None = Field(default=None, max_length=64, regex=PLUGIN_NAME_PATTERN)
     power_config: dict[str, Any] | None = None
+    online_check: OnlineCheck | None = None
     # Omitted: keep the stored secrets (they are dropped if power_plugin changes).
     # Given: replace them; {} clears them.
     power_secrets: dict[str, str] | None = None

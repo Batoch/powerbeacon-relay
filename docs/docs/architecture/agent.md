@@ -257,3 +257,12 @@ The backend never connects to agents. Each device has a power method: an agent p
 - **Other plugins** (e.g. `redfish`): the backend merges the settings and the decrypted secrets into the config and sends it to one agent that reports the plugin, trying the next one only if that agent is offline or reports an error. After a timeout it stops, because the command may already have reached the BMC; `status` is the exception, as it is safe to retry.
 
 The reachability poller and network discovery use the same socket.
+
+### MAC address and online status
+
+Only Wake-on-LAN needs a device's MAC address; with another power method it is optional. Each device also chooses where its online/offline badge comes from (`online_check`):
+
+- **`ping`** (default): the poller sends `reachability.probe` with the device's IP and, when known, its MAC, which the agent uses to find the device in its neighbour table if its IP changed. With neither an IP nor a MAC the device stays offline.
+- **`power_state`**: for power methods whose plugin has a `status` action (e.g. `redfish`). The poller runs `status` through a capable agent and shows the device online when the power state is `On`. No IP address is needed. A manual **Check power state** also refreshes the badge at once.
+
+The poller runs every 60 seconds by default (Settings), one device after another; a power state read gives up after 20 seconds.

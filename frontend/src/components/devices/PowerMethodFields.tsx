@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { AgentPlugin } from "@/types";
+import type { AgentPlugin, OnlineCheck } from "@/types";
 import type { UseFormReturn } from "react-hook-form";
 import { useWatch } from "react-hook-form";
 
@@ -55,7 +55,14 @@ export const PowerMethodFields = ({
     name: "power_secrets",
     defaultValue: {},
   });
+  const onlineCheck = useWatch({
+    control: form.control,
+    name: "online_check",
+    defaultValue: "ping",
+  });
   const plugin = plugins.find((item) => item.name === pluginName);
+  const reportsPowerState =
+    pluginName !== WOL_PLUGIN && !!plugin?.actions.includes("status");
   const fields = getPluginFields(plugin);
   const errors = form.formState.errors.power_config as
     Record<string, { message?: string }> | undefined;
@@ -159,6 +166,7 @@ export const PowerMethodFields = ({
               form.setValue("power_plugin", value, { shouldDirty: true });
               form.setValue("power_config", {}, { shouldDirty: true });
               form.setValue("power_secrets", {}, { shouldDirty: true });
+              form.setValue("online_check", "ping", { shouldDirty: true });
             }}
           >
             <SelectTrigger>
@@ -181,6 +189,34 @@ export const PowerMethodFields = ({
         </FieldDescription>
       </Field>
       {fields.map(renderField)}
+      {reportsPowerState && (
+        <Field>
+          <FieldLabel>Online Status From</FieldLabel>
+          <FieldContent>
+            <Select
+              value={onlineCheck}
+              onValueChange={(value) =>
+                form.setValue("online_check", value as OnlineCheck, {
+                  shouldDirty: true,
+                })
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ping">Ping</SelectItem>
+                <SelectItem value="power_state">Power state</SelectItem>
+              </SelectContent>
+            </Select>
+          </FieldContent>
+          <FieldDescription>
+            {onlineCheck === "power_state"
+              ? "Online when the power method reports the machine as powered on. No IP address needed."
+              : "Online when the device answers a ping from one of its agents."}
+          </FieldDescription>
+        </Field>
+      )}
       {fields.some((field) => field.secret) && (
         <p className="text-muted-foreground text-xs">
           Secrets are stored encrypted and only sent to the agent when it runs

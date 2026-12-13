@@ -39,6 +39,7 @@ PowerBeacon is a self-hosted Wake-on-LAN orchestration platform built around thr
 - Outbound-only agents with one-time enrollment, live connection status and re-enrollment
 - Agent plugins announced to the backend with their actions and config schema: Wake-on-LAN, and Redfish for servers with a BMC (iDRAC, iLO, XClarity, Supermicro, OpenBMC)
 - Per-device power method; plugin secrets (BMC passwords) encrypted at rest and never returned by the API
+- MAC address only required for Wake-on-LAN; online status from a ping or from the BMC's power state, per device
 - Local auth and OIDC authentication
 - Responsive UI for devices, clusters, agents, users, and settings
 

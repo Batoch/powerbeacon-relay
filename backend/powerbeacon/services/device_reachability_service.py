@@ -10,9 +10,10 @@ from sqlmodel import Session, select
 
 from powerbeacon.core.db import engine
 from powerbeacon.models.agents import AgentStatus
-from powerbeacon.models.devices import Device
+from powerbeacon.models.devices import Device, OnlineCheck
 from powerbeacon.models.service_config import ServiceConfig
 from powerbeacon.services.agent_service import agent_service
+from powerbeacon.services.power_service import power_service
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,16 @@ class DeviceReachabilityService:
                 device_online = False
                 resolved_ip = device.ip_address
 
+                if device.online_check == OnlineCheck.POWER_STATE:
+                    device_online = bool(power_service.read_power_state_from_thread(device))
+                    self._record(session, device, device_online, resolved_ip, now)
+                    continue
+
+                if not device.mac_address and not device.ip_address:
+                    # Nothing to ping.
+                    self._record(session, device, False, resolved_ip, now)
+                    continue
+
                 for agent in sorted(device.agents, key=lambda item: item.hostname.lower()):
                     if agent.status != AgentStatus.ONLINE:
                         continue
@@ -84,16 +95,26 @@ class DeviceReachabilityService:
                         device_online = True
                         break
 
-                device.is_online = device_online
-                device.last_reachability_check_at = now
-                if device_online:
-                    device.last_online_at = now
-                if self.update_resolved_ip and (resolved_ip and resolved_ip != device.ip_address):
-                    device.ip_address = resolved_ip
-                device.updated_at = now
-                session.add(device)
+                self._record(session, device, device_online, resolved_ip, now)
 
             session.commit()
+
+    def _record(
+        self,
+        session: Session,
+        device: Device,
+        online: bool,
+        resolved_ip: str | None,
+        now: datetime,
+    ) -> None:
+        device.is_online = online
+        device.last_reachability_check_at = now
+        if online:
+            device.last_online_at = now
+        if self.update_resolved_ip and (resolved_ip and resolved_ip != device.ip_address):
+            device.ip_address = resolved_ip
+        device.updated_at = now
+        session.add(device)
 
     def clear_online_status(self, session: Session | None = None) -> None:
         now = datetime.now(UTC)

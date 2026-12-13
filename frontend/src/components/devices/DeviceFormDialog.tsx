@@ -12,6 +12,7 @@ import { PowerMethodFields } from "@/components/devices/PowerMethodFields";
 import {
   getPluginFields,
   getPluginOptions,
+  WOL_PLUGIN,
 } from "@/components/devices/powerPlugins";
 import { Button } from "@/components/ui/button";
 import {
@@ -221,7 +222,10 @@ export const DeviceFormDialog = ({
               <Field
                 data-invalid={!!form.formState.errors.mac_address || undefined}
               >
-                <FieldLabel>MAC Address</FieldLabel>
+                <FieldLabel>
+                  MAC Address
+                  {selectedPlugin !== WOL_PLUGIN && " (Optional)"}
+                </FieldLabel>
                 <FieldContent>
                   <Input
                     {...form.register("mac_address")}
@@ -229,7 +233,11 @@ export const DeviceFormDialog = ({
                     aria-invalid={!!form.formState.errors.mac_address}
                   />
                 </FieldContent>
-                <FieldDescription>Format: XX:XX:XX:XX:XX:XX</FieldDescription>
+                <FieldDescription>
+                  {selectedPlugin === WOL_PLUGIN
+                    ? "Format: XX:XX:XX:XX:XX:XX. Needed by Wake-on-LAN."
+                    : "Not needed by this power method. If set, the ping check uses it to find the device when its IP changes."}
+                </FieldDescription>
                 {form.formState.errors.mac_address && (
                   <FieldError>
                     {form.formState.errors.mac_address.message}

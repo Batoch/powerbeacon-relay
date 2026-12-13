@@ -216,7 +216,7 @@ export const ClusterFormDialog = ({
                           <span className="flex w-full items-center justify-between gap-3">
                             <span>{device.name}</span>
                             <span className="text-muted-foreground text-xs">
-                              {device.ip_address || device.mac_address}
+                              {device.ip_address || device.mac_address || ""}
                             </span>
                           </span>
                         </DropdownMenuCheckboxItem>
