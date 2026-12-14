@@ -35,6 +35,12 @@ const (
 	systemsPath    = "/redfish/v1/Systems"
 )
 
+// actionTimeout bounds a whole action, which can take up to four requests
+// (systems collection, system, ActionInfo, reset). It stays below the
+// backend's 45 s plugin timeout so that a slow BMC is reported as an error
+// rather than as a timeout. A variable so that tests can shorten it.
+var actionTimeout = 40 * time.Second
+
 // Redfish power states (ComputerSystem.PowerState).
 const (
 	stateOn  = "On"
@@ -177,6 +183,8 @@ func (p *Plugin) Execute(ctx context.Context, action string, raw json.RawMessage
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
+	defer cancel()
 	transport := p.newTransport(cfg)
 	c := &bmcClient{
 		base: base,

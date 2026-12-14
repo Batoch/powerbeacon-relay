@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Batoch/powerbeacon-relay/agent/internal/plugin"
 )
@@ -254,6 +255,31 @@ func TestUntrustedCertificateIsRejectedByDefault(t *testing.T) {
 	}
 	if _, err := New().Execute(context.Background(), plugin.ActionStatus, config(srv, `,"tls_skip_verify":true`)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSlowBMCIsBoundedByTheActionTimeout(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+
+	previous := actionTimeout
+	actionTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { actionTimeout = previous })
+
+	start := time.Now()
+	_, err := testPlugin(srv).Execute(context.Background(), plugin.ActionStatus, config(srv, ""))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want a deadline error", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("took %s, want about %s", elapsed, actionTimeout)
 	}
 }
 
