@@ -5,6 +5,7 @@ import type { DeviceFormData } from "@/components/devices/deviceForm";
 import {
   deviceFormSchema,
   findMissingPowerFields,
+  powerConfigChanged,
   getDeviceFormDefaults,
   mapDeviceFormToPayload,
 } from "@/components/devices/deviceForm";
@@ -157,9 +158,16 @@ export const DeviceFormDialog = ({
     () => getPluginOptions(agents, selectedAgentIds, device?.power_plugin),
     [agents, selectedAgentIds, device?.power_plugin],
   );
-  // Stored secrets only apply while the device keeps its power method.
+  const selectedPowerConfig = useWatch({
+    control: form.control,
+    name: "power_config",
+  });
+  // Stored secrets only apply while the device keeps its power method and its
+  // settings: changing the BMC address, for instance, needs the password again.
   const storedSecretFields =
-    device && device.power_plugin === selectedPlugin
+    device &&
+    device.power_plugin === selectedPlugin &&
+    !powerConfigChanged(selectedPowerConfig ?? {}, device.power_config)
       ? device.power_secret_fields
       : [];
 

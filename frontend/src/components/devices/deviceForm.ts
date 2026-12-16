@@ -102,12 +102,31 @@ export const mapDeviceFormToPayload = (
   };
 };
 
-const mapPowerFields = (data: DeviceFormData) => {
-  const config = Object.fromEntries(
-    Object.entries(data.power_config).filter(
+/** The plugin settings as they are sent: empty values left out. */
+const cleanPowerConfig = (config: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(config).filter(
       ([, value]) => value !== undefined && value !== "",
     ),
   );
+
+/**
+ * Whether the form changes the device's plugin settings. The backend then
+ * asks for the secrets again, so that a stored password never follows the
+ * device to a new target (another BMC address, a disabled certificate check).
+ */
+export const powerConfigChanged = (
+  formConfig: Record<string, unknown>,
+  storedConfig: Record<string, unknown> | undefined,
+): boolean => {
+  const next = cleanPowerConfig(formConfig);
+  const stored = cleanPowerConfig(storedConfig ?? {});
+  const keys = new Set([...Object.keys(next), ...Object.keys(stored)]);
+  return [...keys].some((key) => next[key] !== stored[key]);
+};
+
+const mapPowerFields = (data: DeviceFormData) => {
+  const config = cleanPowerConfig(data.power_config);
   const secrets = Object.fromEntries(
     Object.entries(data.power_secrets).filter(([, value]) => value !== ""),
   );

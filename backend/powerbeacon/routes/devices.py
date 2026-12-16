@@ -224,6 +224,23 @@ async def update_device(
         device_data.get("mac_address", device.mac_address),
         device_data.get("online_check", device.online_check),
     )
+    config_changed = "power_config" in device_data and device_data["power_config"] != (
+        device.power_config or {}
+    )
+    if (
+        "power_secrets" not in device_data
+        and next_plugin == device.power_plugin
+        and config_changed
+        and device.power_secrets_encrypted
+    ):
+        # The stored secrets (a BMC password...) must not follow the device to
+        # a new target, e.g. another host or a disabled certificate check,
+        # unless the person who changes it knows them.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The power method's settings changed: enter its secrets "
+            "(such as the BMC password) again.",
+        )
     if "power_secrets" in device_data:
         secrets = device_data.pop("power_secrets") or {}
         _check_power_secrets(next_plugin, secrets)

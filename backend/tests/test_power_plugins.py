@@ -205,6 +205,48 @@ def test_updating_a_device_keeps_or_drops_its_secrets(client, admin_headers, cha
         assert stored_device(device["id"]).power_secrets_encrypted is None
 
 
+@pytest.mark.parametrize(
+    "config_change",
+    [{"host": "10.6.6.6"}, {"tls_skip_verify": False}, {"system_id": "System.Embedded.1"}],
+)
+def test_changing_the_power_settings_needs_the_secrets_again(client, admin_headers, config_change):
+    agent = new_agent(client, admin_headers, f"relay-retarget-{len(str(config_change))}")
+    mac = f"AA:BB:CC:00:01:{len(str(config_change)):02X}"
+    device = create_redfish_device(client, admin_headers, [agent["agent_id"]], mac)
+    stored_token = stored_device(device["id"]).power_secrets_encrypted
+    config = {**device["power_config"], **config_change}
+
+    refused = client.put(
+        f"/api/devices/{device['id']}", json={"power_config": config}, headers=admin_headers
+    )
+    assert refused.status_code == 422
+    assert "secrets" in refused.json()["message"]
+    assert stored_device(device["id"]).power_secrets_encrypted == stored_token
+    assert stored_device(device["id"]).power_config == device["power_config"]
+
+    accepted = client.put(
+        f"/api/devices/{device['id']}",
+        json={"power_config": config, "power_secrets": {"password": "calvin"}},
+        headers=admin_headers,
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["power_config"] == config
+    assert accepted.json()["power_secret_fields"] == ["password"]
+
+
+def test_sending_the_same_power_settings_keeps_the_secrets(client, admin_headers):
+    agent = new_agent(client, admin_headers, "relay-same-settings")
+    device = create_redfish_device(client, admin_headers, [agent["agent_id"]], "AA:BB:CC:00:02:01")
+
+    response = client.put(
+        f"/api/devices/{device['id']}",
+        json={"name": "renamed", "power_config": dict(device["power_config"])},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["power_secret_fields"] == ["password"]
+
+
 def test_wake_on_lan_takes_no_secrets(client, admin_headers):
     response = client.post(
         "/api/devices",
