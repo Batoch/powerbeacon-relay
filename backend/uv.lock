@@ -711,6 +711,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "alembic" },
     { name = "authlib" },
+    { name = "cryptography" },
     { name = "fastapi", extra = ["standard"] },
     { name = "itsdangerous" },
     { name = "psycopg2-binary" },
@@ -732,6 +733,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.18.5" },
     { name = "authlib", specifier = ">=1.7.2" },
+    { name = "cryptography", specifier = ">=46" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.140.13" },
     { name = "itsdangerous", specifier = ">=2.2.0" },
     { name = "psycopg2-binary", specifier = ">=2.9.12" },

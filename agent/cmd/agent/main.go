@@ -22,6 +22,7 @@ import (
 	"github.com/Batoch/powerbeacon-relay/agent/internal/client"
 	"github.com/Batoch/powerbeacon-relay/agent/internal/network"
 	"github.com/Batoch/powerbeacon-relay/agent/internal/plugin"
+	"github.com/Batoch/powerbeacon-relay/agent/internal/plugins/redfishplugin"
 	"github.com/Batoch/powerbeacon-relay/agent/internal/plugins/wolplugin"
 	"github.com/Batoch/powerbeacon-relay/agent/internal/state"
 )
@@ -64,6 +65,7 @@ func main() {
 
 	plugins := plugin.NewRegistry()
 	mustRegister(plugins, wolplugin.New())
+	mustRegister(plugins, redfishplugin.New())
 	for _, info := range plugins.List() {
 		log.Printf("Plugin %s v%s: %v", info.Name, info.Version, info.Actions)
 	}

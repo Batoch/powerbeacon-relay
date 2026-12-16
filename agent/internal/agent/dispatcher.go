@@ -65,8 +65,13 @@ func (d *Dispatcher) Handle(ctx context.Context, method string, params json.RawM
 		if err := decode(params, &p); err != nil {
 			return nil, err
 		}
-		if err := wol.ValidateMAC(p.MAC); err != nil {
-			return nil, fmt.Errorf("invalid MAC address: %w", err)
+		if p.MAC == "" && p.IP == "" {
+			return nil, errors.New("a MAC or an IP address is required")
+		}
+		if p.MAC != "" {
+			if err := wol.ValidateMAC(p.MAC); err != nil {
+				return nil, fmt.Errorf("invalid MAC address: %w", err)
+			}
 		}
 		if p.IP != "" && net.ParseIP(p.IP) == nil {
 			return nil, fmt.Errorf("invalid IP address %q", p.IP)

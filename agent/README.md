@@ -8,7 +8,7 @@ Full design and protocol: [`docs/docs/architecture/agent.md`](../docs/docs/archi
 
 - **Outbound-only transport**: persistent WebSocket to the backend, heartbeats, automatic reconnection with backoff
 - **One-time enrollment**: single-use, expiring tokens created in the web UI; credentials stored in a `0600` state file
-- **Plugins**: each power method is a plugin with declared actions and a JSON Schema of its config (`wol` today)
+- **Plugins**: each power method is a plugin with declared actions and a JSON Schema of its config (`wol`, `redfish`)
 - **Reachability probes and network discovery** on the agent's LAN
 - **Cross-platform**: Linux, macOS and Windows
 

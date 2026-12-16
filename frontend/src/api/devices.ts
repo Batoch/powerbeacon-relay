@@ -2,7 +2,12 @@
  * Device API endpoints
  */
 import apiClient from "./client";
-import { type DeviceCreate, type DeviceUpdate } from "@/types";
+import {
+  type DeviceCreate,
+  type DeviceUpdate,
+  type PowerAction,
+  type PowerActionResult,
+} from "@/types";
 
 export const deviceApi = {
   list: (skip = 0, limit = 100) =>
@@ -18,4 +23,7 @@ export const deviceApi = {
   delete: (id: string) => apiClient.delete(`/api/devices/${id}`),
 
   wake: (id: string) => apiClient.post(`/api/devices/${id}/wake`),
+
+  power: (id: string, action: PowerAction) =>
+    apiClient.post<PowerActionResult>(`/api/devices/${id}/power/${action}`),
 };

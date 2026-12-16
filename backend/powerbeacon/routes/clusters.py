@@ -19,7 +19,7 @@ from powerbeacon.models.devices import Device
 from powerbeacon.models.generic import Message
 from powerbeacon.services.agent_service import agent_service
 from powerbeacon.services.inventory_service import can_manage_owned_resource, serialize_cluster
-from powerbeacon.services.wake_service import wake_service
+from powerbeacon.services.power_service import power_service
 
 router = APIRouter(prefix="/clusters", tags=["Clusters"])
 
@@ -330,11 +330,11 @@ async def wake_cluster(
             detail="Cluster has no devices to wake.",
         )
 
-    result = await wake_service.dispatch_cluster_wake(cluster)
+    result = await power_service.dispatch_cluster_wake(cluster)
     if result.successful_device_count == 0:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Failed to dispatch Wake-on-LAN packets for any device in this cluster.",
+            detail="Failed to power on any device in this cluster.",
         )
 
     return Message(

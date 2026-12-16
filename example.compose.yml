@@ -22,6 +22,8 @@ services:
     environment:
       DB_URL: postgresql://powerbeacon:${DB_PASSWORD:-changeMe}@db:5432/powerbeacon
       JWT_SECRET: ${JWT_SECRET:-your-secret-key-change-in-production}
+      # Encrypts BMC passwords; derived from JWT_SECRET when empty.
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:-}
     ports:
       - "8000:80"
     depends_on:

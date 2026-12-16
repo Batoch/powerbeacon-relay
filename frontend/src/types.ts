@@ -5,7 +5,8 @@
 export interface Device {
   id: string;
   name: string;
-  mac_address: string;
+  /** Only Wake-on-LAN needs it. */
+  mac_address?: string | null;
   ip_address?: string;
   os_type: "linux" | "macos" | "windows";
   is_active: boolean;
@@ -21,6 +22,32 @@ export interface Device {
   owner_name?: string;
   created_at: string;
   updated_at: string;
+  /** Agent plugin that drives the device's power ("wol" by default). */
+  power_plugin: string;
+  /** Non-secret settings of the power plugin (e.g. the BMC address). */
+  power_config: Record<string, unknown>;
+  /** Names of the stored secrets; their values are never returned. */
+  power_secret_fields: string[];
+  /** Where the online badge comes from. */
+  online_check: OnlineCheck;
+}
+
+export type OnlineCheck = "ping" | "power_state";
+
+export type PowerAction =
+  | "power_on"
+  | "power_off"
+  | "power_off_force"
+  | "reboot"
+  | "reboot_force"
+  | "status";
+
+export interface PowerActionResult {
+  message: string;
+  action: PowerAction;
+  plugin: string;
+  agents: string[];
+  result?: Record<string, unknown> | null;
 }
 
 export interface DeviceAgentSummary {
@@ -32,18 +59,22 @@ export interface DeviceAgentSummary {
 
 export interface DeviceCreate {
   name: string;
-  mac_address: string;
+  mac_address?: string | null;
   ip_address?: string;
   os_type: "linux" | "macos" | "windows";
   description?: string;
   tags?: string[];
   cluster_id?: string;
   agent_ids?: string[];
+  power_plugin?: string;
+  power_config?: Record<string, unknown>;
+  power_secrets?: Record<string, string>;
+  online_check?: OnlineCheck;
 }
 
 export interface DeviceUpdate {
   name?: string;
-  mac_address?: string;
+  mac_address?: string | null;
   ip_address?: string;
   os_type?: "linux" | "macos" | "windows";
   description?: string;
@@ -51,6 +82,11 @@ export interface DeviceUpdate {
   cluster_id?: string;
   agent_ids?: string[];
   is_active?: boolean;
+  power_plugin?: string;
+  power_config?: Record<string, unknown>;
+  /** Omit to keep the stored secrets. */
+  power_secrets?: Record<string, string>;
+  online_check?: OnlineCheck;
 }
 
 export type UserRole = "superuser" | "admin" | "user" | "viewer";

@@ -66,6 +66,11 @@ export const OnlinePill = ({
           {device.is_online
             ? `Last checked: ${formatLastChecked(device.last_reachability_check_at) || "N/A"}`
             : `Last online: ${formatLastChecked(device.last_online_at) || "N/A"}`}
+          {device.online_check === "power_state"
+            ? " (power state)"
+            : device.online_check === "ping"
+              ? " (ping)"
+              : ""}
         </TooltipContent>
       </TooltipTrigger>
     </Tooltip>

@@ -72,6 +72,12 @@ func TestReachabilityProbeValidatesInput(t *testing.T) {
 	if _, err := d.Handle(context.Background(), MethodReachabilityProbe, json.RawMessage(`{"mac":"aa:bb:cc:dd:ee:ff","ip":"x"}`)); err == nil {
 		t.Fatal("expected invalid IP to fail")
 	}
+	if _, err := d.Handle(context.Background(), MethodReachabilityProbe, json.RawMessage(`{}`)); err == nil {
+		t.Fatal("expected a probe without MAC and IP to fail")
+	}
+	if result, err := d.Handle(context.Background(), MethodReachabilityProbe, json.RawMessage(`{"ip":"10.0.0.3"}`)); err != nil || !result.(reachability.ProbeResponse).Online {
+		t.Fatalf("IP-only probe: %v %v", result, err)
+	}
 	result, err := d.Handle(context.Background(), MethodReachabilityProbe, json.RawMessage(`{"mac":"aa:bb:cc:dd:ee:ff","ip":"10.0.0.2"}`))
 	if err != nil {
 		t.Fatal(err)

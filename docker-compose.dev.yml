@@ -28,6 +28,8 @@ services:
       # SQLite Option
       # DB_URL: ${DB_URL:-sqlite:////db_data/powerbeacon.db}
       JWT_SECRET: ${JWT_SECRET:-your-secret-key-change-in-production}
+      # Encrypts BMC passwords; derived from JWT_SECRET when empty.
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:-}
       PYTHONUNBUFFERED: 1
     volumes:
       - ./backend:/app

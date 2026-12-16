@@ -60,6 +60,10 @@ flowchart LR
     2. Pick device ID
     3. `POST /api/devices/{id}/wake`
 
+=== "Other power actions"
+
+    `POST /api/devices/{id}/power/{action}` with `action` one of `power_on`, `power_off`, `power_off_force`, `reboot`, `reboot_force` or `status`. Only devices whose power method supports the action accept it (Wake-on-LAN only powers on). Viewers may call `status`.
+
 === "Wake a cluster"
 
     1. `GET /api/clusters/`

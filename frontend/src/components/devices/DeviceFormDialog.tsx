@@ -4,9 +4,17 @@
 import type { DeviceFormData } from "@/components/devices/deviceForm";
 import {
   deviceFormSchema,
+  findMissingPowerFields,
+  powerConfigChanged,
   getDeviceFormDefaults,
   mapDeviceFormToPayload,
 } from "@/components/devices/deviceForm";
+import { PowerMethodFields } from "@/components/devices/PowerMethodFields";
+import {
+  getPluginFields,
+  getPluginOptions,
+  WOL_PLUGIN,
+} from "@/components/devices/powerPlugins";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,7 +56,7 @@ import {
   type DeviceUpdate,
 } from "@/types";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 interface DeviceFormDialogProps {
@@ -141,6 +149,28 @@ export const DeviceFormDialog = ({
     }
   }, [availableAgents, device, form, selectedAgentIds, selectedClusterId]);
 
+  const selectedPlugin = useWatch({
+    control: form.control,
+    name: "power_plugin",
+    defaultValue: "wol",
+  });
+  const pluginOptions = useMemo(
+    () => getPluginOptions(agents, selectedAgentIds, device?.power_plugin),
+    [agents, selectedAgentIds, device?.power_plugin],
+  );
+  const selectedPowerConfig = useWatch({
+    control: form.control,
+    name: "power_config",
+  });
+  // Stored secrets only apply while the device keeps its power method and its
+  // settings: changing the BMC address, for instance, needs the password again.
+  const storedSecretFields =
+    device &&
+    device.power_plugin === selectedPlugin &&
+    !powerConfigChanged(selectedPowerConfig ?? {}, device.power_config)
+      ? device.power_secret_fields
+      : [];
+
   const toggleAgentSelection = (agentId: string) => {
     const nextAgentIds = selectedAgentIds.includes(agentId)
       ? selectedAgentIds.filter((currentId) => currentId !== agentId)
@@ -149,6 +179,20 @@ export const DeviceFormDialog = ({
   };
 
   const handleSubmit = (data: DeviceFormData) => {
+    const plugin = pluginOptions.find(
+      (item) => item.name === data.power_plugin,
+    );
+    const missing = findMissingPowerFields(
+      data,
+      getPluginFields(plugin),
+      storedSecretFields,
+    );
+    if (Object.keys(missing).length > 0) {
+      for (const [key, message] of Object.entries(missing)) {
+        form.setError(`power_config.${key}`, { message });
+      }
+      return;
+    }
     onSubmit(mapDeviceFormToPayload(data));
 
     form.reset();
@@ -186,7 +230,10 @@ export const DeviceFormDialog = ({
               <Field
                 data-invalid={!!form.formState.errors.mac_address || undefined}
               >
-                <FieldLabel>MAC Address</FieldLabel>
+                <FieldLabel>
+                  MAC Address
+                  {selectedPlugin !== WOL_PLUGIN && " (Optional)"}
+                </FieldLabel>
                 <FieldContent>
                   <Input
                     {...form.register("mac_address")}
@@ -194,7 +241,11 @@ export const DeviceFormDialog = ({
                     aria-invalid={!!form.formState.errors.mac_address}
                   />
                 </FieldContent>
-                <FieldDescription>Format: XX:XX:XX:XX:XX:XX</FieldDescription>
+                <FieldDescription>
+                  {selectedPlugin === WOL_PLUGIN
+                    ? "Format: XX:XX:XX:XX:XX:XX. Needed by Wake-on-LAN."
+                    : "Not needed by this power method. If set, the ping check uses it to find the device when its IP changes."}
+                </FieldDescription>
                 {form.formState.errors.mac_address && (
                   <FieldError>
                     {form.formState.errors.mac_address.message}
@@ -343,7 +394,7 @@ export const DeviceFormDialog = ({
                       align="start"
                       className="max-h-64 w-80"
                     >
-                      <DropdownMenuLabel>Wake-on-LAN agents</DropdownMenuLabel>
+                      <DropdownMenuLabel>Agents</DropdownMenuLabel>
                       <DropdownMenuSeparator />
                       {availableAgents.map((agent) => (
                         <DropdownMenuCheckboxItem
@@ -372,10 +423,16 @@ export const DeviceFormDialog = ({
                   </DropdownMenu>
                 </FieldContent>
                 <FieldDescription>
-                  All selected agents will receive the wake request for this
-                  device.
+                  Wake-on-LAN goes out through every selected agent; other power
+                  methods use the first agent that succeeds.
                 </FieldDescription>
               </Field>
+
+              <PowerMethodFields
+                form={form}
+                plugins={pluginOptions}
+                storedSecretFields={storedSecretFields}
+              />
             </FieldGroup>
 
             <DialogFooter className="mt-2 mb-0">
